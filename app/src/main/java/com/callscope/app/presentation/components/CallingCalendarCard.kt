@@ -1,0 +1,710 @@
+package com.callscope.app.presentation.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.callscope.app.core.util.DurationFormatter
+import com.callscope.app.domain.analytics.CalendarDaySummary
+import com.callscope.app.domain.analytics.CalendarMonthGrid
+import com.callscope.app.domain.analytics.CalendarPeriodMode
+import com.callscope.app.domain.analytics.CallingCalendarSnapshot
+import com.callscope.app.presentation.theme.CallScopeSpacing
+import com.callscope.app.presentation.theme.LocalSemanticCallColors
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val SelectedDayTitleFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
+
+private val WeekdayColumnLabels = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+@Composable
+fun CallingCalendarSection(
+    snapshot: CallingCalendarSnapshot,
+    onSelectMode: (CalendarPeriodMode) -> Unit,
+    onNavigatePrevious: () -> Unit,
+    onNavigateNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = LocalSemanticCallColors.current
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+
+    var selectedDate by remember(
+        snapshot.mode,
+        snapshot.periodOffset,
+        snapshot.defaultSelectedDate,
+    ) {
+        mutableStateOf(snapshot.defaultSelectedDate)
+    }
+
+    val selectedDaySummary = remember(snapshot, selectedDate) {
+        snapshot.months
+            .asSequence()
+            .flatMap { it.days.asSequence() }
+            .firstOrNull { it.date == selectedDate }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
+    ) {
+        // 1. Sleek period selector + previous / next navigation bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PeriodSelectorPill(
+                label = CalendarPeriodMode.WEEK.label,
+                selected = snapshot.mode == CalendarPeriodMode.WEEK,
+                onClick = { onSelectMode(CalendarPeriodMode.WEEK) },
+            )
+
+            NavStepPill(
+                label = "‹ ${snapshot.previousLabel}",
+                enabled = true,
+                onClick = onNavigatePrevious,
+                contentDesc = "Previous period ${snapshot.previousLabel}",
+            )
+
+            PeriodSelectorPill(
+                label = CalendarPeriodMode.MONTH.label,
+                selected = snapshot.mode == CalendarPeriodMode.MONTH,
+                onClick = { onSelectMode(CalendarPeriodMode.MONTH) },
+            )
+
+            NavStepPill(
+                label = "${snapshot.nextLabel} ›",
+                enabled = snapshot.canNavigateNext,
+                onClick = onNavigateNext,
+                contentDesc = "Next period ${snapshot.nextLabel}",
+            )
+
+            PeriodSelectorPill(
+                label = CalendarPeriodMode.QUARTER.label,
+                selected = snapshot.mode == CalendarPeriodMode.QUARTER,
+                onClick = { onSelectMode(CalendarPeriodMode.QUARTER) },
+            )
+        }
+
+        // 2. Main calendar card
+        CallScopeCard {
+            // Header: title + semantic Incoming / Outgoing / Missed totals
+            Column(verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = snapshot.periodTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${snapshot.totalCalls} calls",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                ) {
+                    SemanticTotalBadge(
+                        prefix = "↙",
+                        label = "In",
+                        count = snapshot.incomingTotal,
+                        tint = semantic.incoming,
+                    )
+                    SemanticTotalBadge(
+                        prefix = "↗",
+                        label = "Out",
+                        count = snapshot.outgoingTotal,
+                        tint = semantic.outgoing,
+                    )
+                    SemanticTotalBadge(
+                        prefix = "!",
+                        label = "Missed",
+                        count = snapshot.missedTotal,
+                        tint = semantic.missed,
+                    )
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+
+            // Month grid(s)
+            Column(verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.lg)) {
+                snapshot.months.forEach { monthGrid ->
+                    MonthCalendarBlock(
+                        monthGrid = monthGrid,
+                        showMonthSubHeader = snapshot.months.size > 1,
+                        compactTiles = snapshot.mode == CalendarPeriodMode.QUARTER,
+                        maxDailyCalls = snapshot.maxDailyCalls,
+                        selectedDate = selectedDate,
+                        isDark = isDark,
+                        onSelectDay = { day ->
+                            if (!day.isFuture) {
+                                selectedDate = day.date
+                            }
+                        },
+                    )
+                }
+            }
+
+            // Intensity & Missed dot key
+            CalendarIntensityLegend(isDark = isDark)
+
+            // Interactive Selected Day Detail Card
+            if (selectedDaySummary != null) {
+                SelectedDayDetailPanel(day = selectedDaySummary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeriodSelectorPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.small,
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        border = if (selected) {
+            null
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        },
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+        )
+    }
+}
+
+@Composable
+private fun NavStepPill(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    contentDesc: String,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.75f else 0.30f),
+        modifier = Modifier.semantics { contentDescription = contentDesc },
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
+            },
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        )
+    }
+}
+
+@Composable
+private fun SemanticTotalBadge(
+    prefix: String,
+    text: String,
+    tint: Color,
+) {
+    Surface(
+        shape = MaterialTheme.shapes.extraSmall,
+        color = tint.copy(alpha = 0.13f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = prefix,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SemanticTotalBadge(
+    prefix: String,
+    label: String,
+    count: Int,
+    tint: Color,
+) {
+    SemanticTotalBadge(prefix = prefix, text = "$label $count", tint = tint)
+}
+
+@Composable
+private fun MonthCalendarBlock(
+    monthGrid: CalendarMonthGrid,
+    showMonthSubHeader: Boolean,
+    compactTiles: Boolean,
+    maxDailyCalls: Int,
+    selectedDate: LocalDate,
+    isDark: Boolean,
+    onSelectDay: (CalendarDaySummary) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (showMonthSubHeader) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = monthGrid.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = "${monthGrid.totalCalls} calls",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        // Weekday header row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            WeekdayColumnLabels.forEach { dayName ->
+                Text(
+                    text = dayName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        val cells: List<CalendarDaySummary?> = buildList {
+            repeat(monthGrid.leadingEmptyCount) { add(null) }
+            addAll(monthGrid.days)
+            val remainder = (monthGrid.leadingEmptyCount + monthGrid.days.size) % 7
+            if (remainder != 0) {
+                repeat(7 - remainder) { add(null) }
+            }
+        }
+
+        val rows = cells.chunked(7)
+        val tileHeight = if (compactTiles) 44.dp else 50.dp
+
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            rows.forEach { weekRow ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    weekRow.forEach { day ->
+                        if (day == null) {
+                            Spacer(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(tileHeight),
+                            )
+                        } else {
+                            DailyActivityTile(
+                                day = day,
+                                selected = day.date == selectedDate,
+                                maxDailyCalls = maxDailyCalls,
+                                isDark = isDark,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(tileHeight),
+                                onClick = { onSelectDay(day) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyActivityTile(
+    day: CalendarDaySummary,
+    selected: Boolean,
+    maxDailyCalls: Int,
+    isDark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = LocalSemanticCallColors.current
+    val ratio = if (maxDailyCalls > 0) day.totalCalls.toFloat() / maxDailyCalls.toFloat() else 0f
+
+    val tileColors = resolveTilePalette(
+        isFuture = day.isFuture,
+        totalCalls = day.totalCalls,
+        ratio = ratio,
+        isDark = isDark,
+        surfaceVariant = MaterialTheme.colorScheme.surfaceVariant,
+        onSurface = MaterialTheme.colorScheme.onSurface,
+        onSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+
+    val borderStroke = when {
+        selected -> BorderStroke(1.8.dp, MaterialTheme.colorScheme.primary)
+        day.isToday && !day.isFuture -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.75f))
+        !day.isFuture && day.totalCalls == 0 -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+        else -> null
+    }
+
+    val tileDesc = buildString {
+        append(SelectedDayTitleFormatter.format(day.date))
+        if (day.isFuture) {
+            append(", future date")
+        } else {
+            append(", ${day.totalCalls} calls")
+            if (day.missedCount > 0) append(", ${day.missedCount} missed")
+        }
+    }
+
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(tileColors.container)
+            .then(
+                if (borderStroke != null) {
+                    Modifier.border(borderStroke, shape)
+                } else {
+                    Modifier
+                }
+            )
+            .then(
+                if (!day.isFuture) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier
+                }
+            )
+            .semantics { contentDescription = tileDesc }
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+    ) {
+        // Top row: Day number + missed-call dot indicator
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopStart),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = day.date.dayOfMonth.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (day.isToday || day.totalCalls > 0) FontWeight.SemiBold else FontWeight.Normal,
+                color = tileColors.dayText,
+                maxLines = 1,
+            )
+
+            if (!day.isFuture && day.missedCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (tileColors.highContrastOverlay) {
+                                Modifier.border(1.dp, Color(0xFFFFFFFF).copy(alpha = 0.85f), CircleShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .background(if (tileColors.highContrastOverlay) Color(0xFFFF7A70) else semantic.missed),
+                )
+            }
+        }
+
+        // Bottom metric: active daily call count only (quiet & future days remain clean)
+        if (!day.isFuture && day.totalCalls > 0) {
+            Text(
+                text = "${day.totalCalls}",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = tileColors.countText,
+                maxLines = 1,
+                modifier = Modifier.align(Alignment.BottomStart),
+            )
+        }
+    }
+}
+
+private data class TilePalette(
+    val container: Color,
+    val dayText: Color,
+    val countText: Color,
+    val highContrastOverlay: Boolean,
+)
+
+private fun resolveTilePalette(
+    isFuture: Boolean,
+    totalCalls: Int,
+    ratio: Float,
+    isDark: Boolean,
+    surfaceVariant: Color,
+    onSurface: Color,
+    onSurfaceVariant: Color,
+): TilePalette {
+    if (isFuture) {
+        return TilePalette(
+            container = Color.Transparent,
+            dayText = onSurfaceVariant.copy(alpha = 0.34f),
+            countText = Color.Transparent,
+            highContrastOverlay = false,
+        )
+    }
+
+    if (totalCalls <= 0) {
+        return TilePalette(
+            container = surfaceVariant.copy(alpha = 0.28f),
+            dayText = onSurfaceVariant.copy(alpha = 0.72f),
+            countText = onSurfaceVariant,
+            highContrastOverlay = false,
+        )
+    }
+
+    return if (isDark) {
+        when {
+            ratio <= 0.25f -> TilePalette(Color(0xFF163A3E), Color(0xFFEAF2F5), Color(0xFF66C6B5), false)
+            ratio <= 0.50f -> TilePalette(Color(0xFF1A4B50), Color(0xFFF4F7FC), Color(0xFF8AD8CA), false)
+            ratio <= 0.75f -> TilePalette(Color(0xFF1F666B), Color(0xFFFFFFFF), Color(0xFFA9C9FF), false)
+            else -> TilePalette(Color(0xFF288985), Color(0xFFFFFFFF), Color(0xFFFFFFFF), true)
+        }
+    } else {
+        when {
+            ratio <= 0.25f -> TilePalette(Color(0xFFE0F0EC), Color(0xFF172B2B), Color(0xFF075E63), false)
+            ratio <= 0.50f -> TilePalette(Color(0xFFB8DCD5), Color(0xFF0A3032), Color(0xFF075E63), false)
+            ratio <= 0.75f -> TilePalette(Color(0xFF62B5AC), Color(0xFF062526), Color(0xFF042022), false)
+            else -> TilePalette(Color(0xFF075E63), Color(0xFFFFFFFF), Color(0xFFE0F4F1), true)
+        }
+    }
+}
+
+@Composable
+private fun CalendarIntensityLegend(isDark: Boolean) {
+    val semantic = LocalSemanticCallColors.current
+    val swatches = if (isDark) {
+        listOf(Color(0xFF163A3E), Color(0xFF1A4B50), Color(0xFF1F666B), Color(0xFF288985))
+    } else {
+        listOf(Color(0xFFE0F0EC), Color(0xFFB8DCD5), Color(0xFF62B5AC), Color(0xFF075E63))
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Volume:",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            swatches.forEach { color ->
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(color),
+                )
+            }
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(semantic.missed),
+            )
+            Text(
+                text = "Has missed calls",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SelectedDayDetailPanel(day: CalendarDaySummary) {
+    val semantic = LocalSemanticCallColors.current
+    val dateLabel = SelectedDayTitleFormatter.format(day.date)
+    val headerText = if (day.isToday) "$dateLabel • Today" else dateLabel
+
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(CallScopeSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = headerText,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = DurationFormatter.formatSeconds(day.totalDurationSeconds),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            if (day.totalCalls == 0) {
+                Text(
+                    text = "No cellular calls recorded on this date.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "${day.totalCalls} total (${day.completedCalls} completed)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Avg ${DurationFormatter.formatSeconds(day.averageDurationSeconds)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                ) {
+                    SemanticTotalBadge(
+                        prefix = "↙",
+                        text = "In ${day.incomingCount}",
+                        tint = semantic.incoming,
+                    )
+                    val outText = if (day.outgoingAttemptedCount > 0) {
+                        "Out ${day.outgoingCompletedCount} (+${day.outgoingAttemptedCount} unans.)"
+                    } else {
+                        "Out ${day.outgoingTotalCount}"
+                    }
+                    SemanticTotalBadge(
+                        prefix = "↗",
+                        text = outText,
+                        tint = semantic.outgoing,
+                    )
+                    if (day.missedCount > 0) {
+                        SemanticTotalBadge(
+                            prefix = "!",
+                            text = "Missed ${day.missedCount}",
+                            tint = semantic.missed,
+                        )
+                    }
+                    if (day.rejectedBlockedCount > 0) {
+                        SemanticTotalBadge(
+                            prefix = "×",
+                            text = "Rej/Blk ${day.rejectedBlockedCount}",
+                            tint = semantic.rejected,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

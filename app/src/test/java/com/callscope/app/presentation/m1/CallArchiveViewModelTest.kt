@@ -5,6 +5,7 @@ import com.callscope.app.core.permissions.DeviceInstallDiagnostics
 import com.callscope.app.data.platform.calllog.CallTypeKind
 import com.callscope.app.data.platform.calllog.OriginClassification
 import com.callscope.app.data.sync.SyncScheduler
+import com.callscope.app.domain.analytics.CalendarPeriodMode
 import com.callscope.app.domain.backup.BackupCodec
 import com.callscope.app.domain.backup.BackupDocument
 import com.callscope.app.domain.backup.RestoreMode
@@ -326,6 +327,48 @@ class CallArchiveViewModelTest {
             viewModel.uiState.value.errorMessage,
         )
         assertNull(viewModel.uiState.value.syncStatus)
+        job.cancel()
+    }
+
+    @Test
+    fun `calendar period selector and navigation clamp future offsets and switch modes cleanly`() = runTest {
+        val repo = FakeCallArchiveRepository()
+        val contactsRepo = FakeContactsRepository()
+        val scheduler = FakeSyncScheduler()
+        val viewModel = CallArchiveViewModel(
+            repository = repo,
+            contactsRepository = contactsRepo,
+            syncScheduler = scheduler,
+            themePreferences = FakeThemePreferences(),
+            clockEpochMs = { 1_700_000_000_000L },
+            computationDispatcher = testDispatcher,
+        )
+        val job = backgroundScope.launch { viewModel.uiState.collect {} }
+
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics = diagnostics)
+        advanceUntilIdle()
+
+        assertEquals(CalendarPeriodMode.MONTH, viewModel.uiState.value.calendarMode)
+        assertEquals(0, viewModel.uiState.value.calendarPeriodOffset)
+        assertFalse(viewModel.uiState.value.calendarSnapshot!!.canNavigateNext)
+
+        viewModel.navigateCalendarPrevious()
+        advanceUntilIdle()
+        assertEquals(-1, viewModel.uiState.value.calendarPeriodOffset)
+        assertTrue(viewModel.uiState.value.calendarSnapshot!!.canNavigateNext)
+
+        viewModel.navigateCalendarNext()
+        viewModel.navigateCalendarNext() // clamped at 0
+        advanceUntilIdle()
+        assertEquals(0, viewModel.uiState.value.calendarPeriodOffset)
+        assertFalse(viewModel.uiState.value.calendarSnapshot!!.canNavigateNext)
+
+        viewModel.navigateCalendarPrevious()
+        viewModel.selectCalendarMode(CalendarPeriodMode.QUARTER)
+        advanceUntilIdle()
+        assertEquals(CalendarPeriodMode.QUARTER, viewModel.uiState.value.calendarMode)
+        assertEquals(0, viewModel.uiState.value.calendarPeriodOffset)
+        assertEquals(3, viewModel.uiState.value.calendarSnapshot!!.months.size)
         job.cancel()
     }
 }

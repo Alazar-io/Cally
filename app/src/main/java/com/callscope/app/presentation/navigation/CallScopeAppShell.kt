@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.callscope.app.R
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.domain.analytics.AnalyticsPeriod
+import com.callscope.app.domain.analytics.CalendarPeriodMode
 import com.callscope.app.domain.backup.RestoreMode
 import com.callscope.app.domain.contacts.ContactSortOption
 import com.callscope.app.domain.history.HistoryCallTypeFilter
@@ -77,6 +78,9 @@ fun CallScopeAppShell(
     onToggleMaskNumbers: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onSelectAnalyticsPeriod: (AnalyticsPeriod) -> Unit,
+    onSelectCalendarMode: (CalendarPeriodMode) -> Unit = {},
+    onNavigateCalendarPrevious: () -> Unit = {},
+    onNavigateCalendarNext: () -> Unit = {},
     onHistoryQueryChange: (String) -> Unit,
     onSelectHistoryDateFilter: (HistoryDateFilter) -> Unit,
     onSelectHistoryTypeFilter: (HistoryCallTypeFilter) -> Unit,
@@ -227,6 +231,9 @@ fun CallScopeAppShell(
                         MainTab.INSIGHTS.name -> InsightsScreen(
                             uiState = uiState,
                             onSelectPeriod = onSelectAnalyticsPeriod,
+                            onSelectCalendarMode = onSelectCalendarMode,
+                            onNavigateCalendarPrevious = onNavigateCalendarPrevious,
+                            onNavigateCalendarNext = onNavigateCalendarNext,
                         )
                     }
                 }

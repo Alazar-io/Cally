@@ -22,6 +22,8 @@ import com.callscope.app.data.platform.calllog.CallTypeKind
 import com.callscope.app.data.platform.calllog.OriginClassification
 import com.callscope.app.domain.analytics.AnalyticsPeriod
 import com.callscope.app.domain.analytics.CallAnalyticsEngine
+import com.callscope.app.domain.analytics.CalendarPeriodMode
+import com.callscope.app.domain.analytics.CallingCalendarEngine
 import com.callscope.app.domain.contacts.ContactAnalyticsEngine
 import com.callscope.app.domain.history.HistoryCallTypeFilter
 import com.callscope.app.domain.history.HistoryDateFilter
@@ -107,10 +109,19 @@ class CallyUiRenderTest {
 
             captureComposeScreen(
                 scenario = scenario,
-                outFile = File(outDir, "cally_insights_heatmap.png"),
+                outFile = File(outDir, "cally_insights_calendar_light.png"),
             ) {
                 CallScopeTheme(themeMode = ThemeMode.LIGHT) {
                     RenderShell(sampleState.copy(themeMode = ThemeMode.LIGHT), MainTab.INSIGHTS)
+                }
+            }
+
+            captureComposeScreen(
+                scenario = scenario,
+                outFile = File(outDir, "cally_insights_calendar_dark.png"),
+            ) {
+                CallScopeTheme(themeMode = ThemeMode.DARK) {
+                    RenderShell(sampleState.copy(themeMode = ThemeMode.DARK), MainTab.INSIGHTS)
                 }
             }
 
@@ -130,7 +141,8 @@ class CallyUiRenderTest {
             "cally_overview_dark.png",
             "cally_history.png",
             "cally_contacts.png",
-            "cally_insights_heatmap.png",
+            "cally_insights_calendar_light.png",
+            "cally_insights_calendar_dark.png",
             "cally_settings.png",
         )
         for (name in expectedFiles) {
@@ -358,13 +370,20 @@ class CallyUiRenderTest {
             call(6L, 3L, 1L, "+14155550412", "Liam Patel", CallTypeKind.Outgoing, 415L),
             call(7L, 6L, 2L, "+14155550519", "Nadia Haddad", CallTypeKind.Incoming, 1_110L),
             call(8L, 2L, 4L, "+14155550204", "Daniel Okafor", CallTypeKind.Outgoing, 540L),
-            call(9L, 5L, 6L, "+14155550308", "Sofia Alvarez", CallTypeKind.Incoming, 825L),
-            call(10L, 4L, 9L, "+14155550101", "Maya Lin", CallTypeKind.Outgoing, 1_890L),
-            call(11L, 7L, 12L, "+14155550412", "Liam Patel", CallTypeKind.Missed, 0L),
-            call(12L, 1L, 16L, "+14155550519", "Nadia Haddad", CallTypeKind.Outgoing, 645L),
-            call(13L, 3L, 21L, "+14155550204", "Daniel Okafor", CallTypeKind.Incoming, 740L),
-            call(14L, 6L, 34L, "+14155550101", "Maya Lin", CallTypeKind.Outgoing, 990L),
-            call(15L, 2L, 42L, "+14155550308", "Sofia Alvarez", CallTypeKind.Incoming, 520L),
+            call(9L, 3L, 4L, "+14155550101", "Maya Lin", CallTypeKind.Incoming, 320L),
+            call(10L, 4L, 4L, "+14155550308", "Sofia Alvarez", CallTypeKind.Missed, 0L),
+            call(11L, 5L, 6L, "+14155550308", "Sofia Alvarez", CallTypeKind.Incoming, 825L),
+            call(12L, 6L, 6L, "+14155550412", "Liam Patel", CallTypeKind.Outgoing, 210L),
+            call(13L, 4L, 9L, "+14155550101", "Maya Lin", CallTypeKind.Outgoing, 1_890L),
+            call(14L, 5L, 9L, "+14155550204", "Daniel Okafor", CallTypeKind.Incoming, 410L),
+            call(15L, 6L, 9L, "+14155550519", "Nadia Haddad", CallTypeKind.Outgoing, 180L),
+            call(16L, 7L, 9L, "+14155550308", "Sofia Alvarez", CallTypeKind.Missed, 0L),
+            call(17L, 8L, 9L, "+14155550102", "Maya Lin", CallTypeKind.Incoming, 520L),
+            call(18L, 7L, 12L, "+14155550412", "Liam Patel", CallTypeKind.Missed, 0L),
+            call(19L, 1L, 16L, "+14155550519", "Nadia Haddad", CallTypeKind.Outgoing, 645L),
+            call(20L, 3L, 21L, "+14155550204", "Daniel Okafor", CallTypeKind.Incoming, 740L),
+            call(21L, 6L, 34L, "+14155550101", "Maya Lin", CallTypeKind.Outgoing, 990L),
+            call(22L, 2L, 42L, "+14155550308", "Sofia Alvarez", CallTypeKind.Incoming, 520L),
         )
 
         val osSims = mapOf(
@@ -390,6 +409,13 @@ class CallyUiRenderTest {
             zoneId = zone,
         )
         val profiles = ContactAnalyticsEngine.buildProfiles(records, directory, maskNumbers = true)
+        val calendarSnapshot = CallingCalendarEngine.build(
+            records = records,
+            mode = CalendarPeriodMode.MONTH,
+            periodOffset = 0,
+            nowEpochMs = nowMs,
+            zoneId = zone,
+        )
 
         return CallArchiveUiState(
             permissionState = CallLogPermissionState.GRANTED,
@@ -399,6 +425,9 @@ class CallyUiRenderTest {
             maskNumbers = true,
             themeMode = ThemeMode.SYSTEM,
             selectedPeriod = AnalyticsPeriod.THIRTY_DAYS,
+            calendarMode = CalendarPeriodMode.MONTH,
+            calendarPeriodOffset = 0,
+            calendarSnapshot = calendarSnapshot,
             totalArchivedCount = records.size,
             archivedRecords = records,
             filteredHistoryRecords = filteredHistory,

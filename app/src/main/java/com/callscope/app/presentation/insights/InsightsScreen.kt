@@ -24,8 +24,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.analytics.AnalyticsPeriod
+import com.callscope.app.domain.analytics.CalendarPeriodMode
 import com.callscope.app.presentation.components.CallBreakdownBar
 import com.callscope.app.presentation.components.CallScopeCard
+import com.callscope.app.presentation.components.CallingCalendarSection
+import com.callscope.app.presentation.components.CallySectionHeader
 import com.callscope.app.presentation.components.EmptyStateCard
 import com.callscope.app.presentation.components.HourlyActivityChart
 import com.callscope.app.presentation.components.InitialsAvatar
@@ -41,9 +44,13 @@ import com.callscope.app.presentation.theme.LocalSemanticCallColors
 fun InsightsScreen(
     uiState: CallArchiveUiState,
     onSelectPeriod: (AnalyticsPeriod) -> Unit,
+    onSelectCalendarMode: (CalendarPeriodMode) -> Unit = {},
+    onNavigateCalendarPrevious: () -> Unit = {},
+    onNavigateCalendarNext: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val analytics = uiState.analytics
+    val calendarSnapshot = uiState.calendarSnapshot
     val semanticColors = LocalSemanticCallColors.current
 
     LazyColumn(
@@ -51,35 +58,60 @@ fun InsightsScreen(
         contentPadding = PaddingValues(horizontal = CallScopeSpacing.lg, vertical = CallScopeSpacing.md),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
     ) {
-        item(key = "insights_period_selector") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
-            ) {
-                AnalyticsPeriod.entries.forEach { period ->
-                    FilterChip(
-                        selected = uiState.selectedPeriod == period,
-                        onClick = { onSelectPeriod(period) },
-                        label = { Text(period.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                    )
-                }
-            }
-        }
-
         if (analytics == null || uiState.totalArchivedCount == 0) {
             item(key = "insights_empty") {
                 EmptyStateCard(
                     title = "Waiting for archived records",
-                    message = "Import your call history first so CALLY can compute local patterns, heatmaps, and comparisons.",
+                    message = "Import your call history first so CALLY can compute local patterns, calendars, heatmaps, and comparisons.",
                 )
             }
         } else {
+            if (calendarSnapshot != null) {
+                item(key = "insights_calendar_header") {
+                    CallySectionHeader(
+                        title = "Calling Activity Calendar",
+                        subtitle = "Local-time daily call volume & missed indicators",
+                    )
+                }
+
+                item(key = "insights_calendar") {
+                    CallingCalendarSection(
+                        snapshot = calendarSnapshot,
+                        onSelectMode = onSelectCalendarMode,
+                        onNavigatePrevious = onNavigateCalendarPrevious,
+                        onNavigateNext = onNavigateCalendarNext,
+                    )
+                }
+            }
+
+            item(key = "insights_patterns_header") {
+                CallySectionHeader(
+                    title = "Trends & Patterns",
+                    subtitle = "Explore cadence, peak hours, and top callers",
+                )
+            }
+
+            item(key = "insights_period_selector") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                ) {
+                    AnalyticsPeriod.entries.forEach { period ->
+                        FilterChip(
+                            selected = uiState.selectedPeriod == period,
+                            onClick = { onSelectPeriod(period) },
+                            label = { Text(period.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                        )
+                    }
+                }
+            }
+
             val breakdown = analytics.breakdown
             val peakHour = analytics.hourActivity.maxByOrNull { it.callCount }
             val peakWeekday = analytics.weekdayActivity.maxByOrNull { it.callCount }

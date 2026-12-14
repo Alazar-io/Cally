@@ -12,6 +12,9 @@ import com.callscope.app.data.sync.SyncScheduler
 import com.callscope.app.domain.analytics.AnalyticsPeriod
 import com.callscope.app.domain.analytics.CallAnalyticsEngine
 import com.callscope.app.domain.analytics.CallAnalyticsSnapshot
+import com.callscope.app.domain.analytics.CalendarPeriodMode
+import com.callscope.app.domain.analytics.CallingCalendarEngine
+import com.callscope.app.domain.analytics.CallingCalendarSnapshot
 import com.callscope.app.domain.backup.BackupCodec
 import com.callscope.app.domain.backup.BackupDocument
 import com.callscope.app.domain.backup.BackupParseResult
@@ -63,6 +66,9 @@ data class CallArchiveUiState(
     val maskNumbers: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val selectedPeriod: AnalyticsPeriod = AnalyticsPeriod.THIRTY_DAYS,
+    val calendarMode: CalendarPeriodMode = CalendarPeriodMode.MONTH,
+    val calendarPeriodOffset: Int = 0,
+    val calendarSnapshot: CallingCalendarSnapshot? = null,
     val historyQuery: String = "",
     val historyTypeFilter: HistoryCallTypeFilter = HistoryCallTypeFilter.ALL,
     val historyDateFilter: HistoryDateFilter = HistoryDateFilter.ALL_TIME,
@@ -101,6 +107,8 @@ private data class ControlState(
     val activeTrigger: SyncTrigger? = null,
     val maskNumbers: Boolean = true,
     val selectedPeriod: AnalyticsPeriod = AnalyticsPeriod.THIRTY_DAYS,
+    val calendarMode: CalendarPeriodMode = CalendarPeriodMode.MONTH,
+    val calendarPeriodOffset: Int = 0,
     val historyQuery: String = "",
     val historyTypeFilter: HistoryCallTypeFilter = HistoryCallTypeFilter.ALL,
     val historyDateFilter: HistoryDateFilter = HistoryDateFilter.ALL_TIME,
@@ -239,6 +247,17 @@ class CallArchiveViewModel(
             allProfiles.firstOrNull { it.contactKey == key }
         }
 
+        val calendarSnapshot = if (resolvedRecords.isNotEmpty()) {
+            CallingCalendarEngine.build(
+                records = resolvedRecords,
+                mode = control.calendarMode,
+                periodOffset = control.calendarPeriodOffset,
+                nowEpochMs = now,
+            )
+        } else {
+            null
+        }
+
         CallArchiveUiState(
             permissionState = control.permissionState,
             contactsPermissionGranted = control.contactsPermissionGranted,
@@ -251,6 +270,9 @@ class CallArchiveViewModel(
             maskNumbers = control.maskNumbers,
             themeMode = themeMode,
             selectedPeriod = control.selectedPeriod,
+            calendarMode = control.calendarMode,
+            calendarPeriodOffset = control.calendarPeriodOffset,
+            calendarSnapshot = calendarSnapshot,
             historyQuery = control.historyQuery,
             historyTypeFilter = control.historyTypeFilter,
             historyDateFilter = control.historyDateFilter,
@@ -385,6 +407,23 @@ class CallArchiveViewModel(
 
     fun selectAnalyticsPeriod(period: AnalyticsPeriod) {
         controlState.update { it.copy(selectedPeriod = period) }
+    }
+
+    fun selectCalendarMode(mode: CalendarPeriodMode) {
+        controlState.update {
+            if (it.calendarMode == mode) it else it.copy(calendarMode = mode, calendarPeriodOffset = 0)
+        }
+    }
+
+    fun navigateCalendarPrevious() {
+        controlState.update { it.copy(calendarPeriodOffset = it.calendarPeriodOffset - 1) }
+    }
+
+    fun navigateCalendarNext() {
+        controlState.update {
+            val next = (it.calendarPeriodOffset + 1).coerceAtMost(0)
+            it.copy(calendarPeriodOffset = next)
+        }
     }
 
     fun updateHistoryQuery(query: String) {
