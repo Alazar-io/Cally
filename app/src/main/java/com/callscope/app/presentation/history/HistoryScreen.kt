@@ -34,6 +34,7 @@ fun HistoryScreen(
     onQueryChange: (String) -> Unit,
     onSelectDateFilter: (HistoryDateFilter) -> Unit,
     onSelectTypeFilter: (HistoryCallTypeFilter) -> Unit,
+    onSelectSimFilter: (String?) -> Unit,
     onRecordClick: (ArchivedCallRecord) -> Unit,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
@@ -116,6 +117,30 @@ fun HistoryScreen(
                     }
                 }
             }
+
+            if (uiState.simInventory.hasReliableMultiSim) {
+                item(key = "sim_filters") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                    ) {
+                        FilterChip(
+                            selected = uiState.historySimFilterAccountId == null,
+                            onClick = { onSelectSimFilter(null) },
+                            label = { Text("All SIMs") },
+                        )
+                        uiState.simInventory.accounts.forEach { account ->
+                            FilterChip(
+                                selected = uiState.historySimFilterAccountId == account.accountId,
+                                onClick = { onSelectSimFilter(account.accountId) },
+                                label = { Text("${account.label} (${account.callCount})") },
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         when {
@@ -146,6 +171,7 @@ fun HistoryScreen(
                             onQueryChange("")
                             onSelectDateFilter(HistoryDateFilter.ALL_TIME)
                             onSelectTypeFilter(HistoryCallTypeFilter.ALL)
+                            onSelectSimFilter(null)
                         },
                     )
                 }
@@ -166,6 +192,7 @@ fun HistoryScreen(
                     CallRecordRowCard(
                         record = record,
                         maskNumbers = uiState.maskNumbers,
+                        simLabel = record.phoneAccountId?.let { uiState.simInventory.labelsByAccountId[it] },
                         onClick = { onRecordClick(record) },
                     )
                 }

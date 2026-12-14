@@ -29,6 +29,7 @@ import androidx.compose.ui.res.painterResource
 import com.callscope.app.R
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.domain.analytics.AnalyticsPeriod
+import com.callscope.app.domain.backup.RestoreMode
 import com.callscope.app.domain.contacts.ContactSortOption
 import com.callscope.app.domain.history.HistoryCallTypeFilter
 import com.callscope.app.domain.history.HistoryDateFilter
@@ -57,6 +58,7 @@ fun CallScopeAppShell(
     uiState: CallArchiveUiState,
     onRequestPermission: () -> Unit,
     onRequestContactsPermission: () -> Unit,
+    onRequestPhoneStatePermission: () -> Unit,
     onRefreshContacts: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onSyncNow: () -> Unit,
@@ -67,10 +69,15 @@ fun CallScopeAppShell(
     onHistoryQueryChange: (String) -> Unit,
     onSelectHistoryDateFilter: (HistoryDateFilter) -> Unit,
     onSelectHistoryTypeFilter: (HistoryCallTypeFilter) -> Unit,
+    onSelectHistorySimFilter: (String?) -> Unit,
     onContactsQueryChange: (String) -> Unit,
     onSelectContactsSortOption: (ContactSortOption) -> Unit,
     onSelectContactProfile: (String?) -> Unit,
     onOpenContactForRecord: (ArchivedCallRecord) -> Unit,
+    onLaunchExportBackup: () -> Unit,
+    onLaunchRestorePicker: () -> Unit,
+    onConfirmRestore: (RestoreMode) -> Unit,
+    onDismissPendingBackup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
@@ -160,9 +167,14 @@ fun CallScopeAppShell(
                     onThemeModeChange = onThemeModeChange,
                     onToggleMaskNumbers = onToggleMaskNumbers,
                     onRequestPermission = onRequestPermission,
+                    onRequestPhoneStatePermission = onRequestPhoneStatePermission,
                     onOpenAppSettings = onOpenAppSettings,
                     onSyncNow = onSyncNow,
                     onFullRescan = onFullRescan,
+                    onLaunchExportBackup = onLaunchExportBackup,
+                    onLaunchRestorePicker = onLaunchRestorePicker,
+                    onConfirmRestore = onConfirmRestore,
+                    onDismissPendingBackup = onDismissPendingBackup,
                 )
 
                 MainTab.OVERVIEW.name -> OverviewScreen(
@@ -179,6 +191,7 @@ fun CallScopeAppShell(
                     onQueryChange = onHistoryQueryChange,
                     onSelectDateFilter = onSelectHistoryDateFilter,
                     onSelectTypeFilter = onSelectHistoryTypeFilter,
+                    onSelectSimFilter = onSelectHistorySimFilter,
                     onRecordClick = { record ->
                         onOpenContactForRecord(record)
                         selectedTab = MainTab.CONTACTS

@@ -41,11 +41,17 @@ interface CallRecordDao {
     @Query("SELECT * FROM call_records WHERE base_fingerprint = :baseFingerprint ORDER BY collision_ordinal ASC")
     suspend fun findByBaseFingerprint(baseFingerprint: String): List<CallRecordEntity>
 
+    @Query("SELECT * FROM call_records WHERE dedup_key = :dedupKey LIMIT 1")
+    suspend fun findByDedupKey(dedupKey: String): CallRecordEntity?
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: CallRecordEntity): Long
 
     @Update
     suspend fun update(entity: CallRecordEntity)
+
+    @Query("DELETE FROM call_records")
+    suspend fun deleteAll()
 
     @Query("SELECT * FROM call_records ORDER BY date_epoch_ms DESC, id DESC")
     suspend fun getAllOrdered(): List<CallRecordEntity>

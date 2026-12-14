@@ -12,6 +12,11 @@ import com.callscope.app.data.platform.calllog.OriginClassification
 import com.callscope.app.data.platform.calllog.ProviderBatchResult
 import com.callscope.app.data.platform.calllog.ProviderCallLogSource
 import com.callscope.app.data.platform.calllog.ProviderCallRow
+import com.callscope.app.domain.backup.BackupCallRecord
+import com.callscope.app.domain.backup.BackupCodec
+import com.callscope.app.domain.backup.BackupDocument
+import com.callscope.app.domain.backup.RestoreMode
+import com.callscope.app.domain.backup.RestoreResult
 import com.callscope.app.domain.model.ArchivedCallRecord
 import com.callscope.app.domain.model.ImportResult
 import com.callscope.app.domain.model.ImportStatus
@@ -458,6 +463,136 @@ class RoomCallArchiveRepository(
             maxDateMs = maxDateMs,
             maxModifiedMs = maxModifiedMs,
         )
+    }
+
+    override suspend fun exportArchiveSnapshot(exportedAtEpochMs: Long): BackupDocument {
+        val entities = callRecordDao.getAllOrdered()
+        val backupRecords = entities.map { entity ->
+            BackupCallRecord(
+                providerCallId = entity.providerCallId,
+                baseFingerprint = entity.baseFingerprint,
+                dedupKey = entity.dedupKey,
+                collisionOrdinal = entity.collisionOrdinal,
+                dateEpochMs = entity.dateEpochMs,
+                rawNumber = entity.rawNumber,
+                normalizedNumber = entity.normalizedNumber,
+                countryIso = entity.countryIso,
+                callType = entity.callType,
+                durationSeconds = entity.durationSeconds,
+                cachedName = entity.cachedName,
+                phoneAccountId = entity.phoneAccountId,
+                phoneAccountComponentName = entity.phoneAccountComponentName,
+                featuresMask = entity.featuresMask,
+                originClassification = entity.originClassification,
+                isRead = entity.isRead,
+                providerLastModifiedMs = entity.providerLastModifiedMs,
+                firstSeenEpochMs = entity.firstSeenEpochMs,
+                lastSyncedEpochMs = entity.lastSyncedEpochMs,
+            )
+        }
+        return BackupCodec.buildDocument(
+            records = backupRecords,
+            exportedAtEpochMs = exportedAtEpochMs,
+        )
+    }
+
+    override suspend fun restoreArchive(
+        document: BackupDocument,
+        mode: RestoreMode,
+    ): RestoreResult {
+        if (!syncMutex.tryLock()) {
+            return RestoreResult.Error("Synchronization is active. Wait for sync to complete before restoring.")
+        }
+
+        return try {
+            val now = clockEpochMs()
+            var inserted = 0
+            var skippedDuplicates = 0
+
+            database.withTransaction {
+                if (mode == RestoreMode.REPLACE) {
+                    callRecordDao.deleteAll()
+                    syncMetadataDao.deleteAll()
+                }
+
+                val seenKeysInTransaction = HashSet<String>(document.records.size)
+                for (record in document.records) {
+                    if (!seenKeysInTransaction.add(record.dedupKey)) {
+                        skippedDuplicates++
+                        continue
+                    }
+
+                    if (mode == RestoreMode.MERGE) {
+                        val existingByKey = callRecordDao.findByDedupKey(record.dedupKey)
+                        val existingByProvider = if (existingByKey == null && record.providerCallId != null) {
+                            callRecordDao.findByProviderIdentity(
+                                providerCallId = record.providerCallId,
+                                dateEpochMs = record.dateEpochMs,
+                                rawNumber = record.rawNumber,
+                            )
+                        } else {
+                            null
+                        }
+                        if (existingByKey != null || existingByProvider != null) {
+                            skippedDuplicates++
+                            continue
+                        }
+                    }
+
+                    callRecordDao.insert(
+                        CallRecordEntity(
+                            id = 0L,
+                            providerCallId = record.providerCallId,
+                            baseFingerprint = record.baseFingerprint,
+                            dedupKey = record.dedupKey,
+                            collisionOrdinal = record.collisionOrdinal,
+                            dateEpochMs = record.dateEpochMs,
+                            rawNumber = record.rawNumber,
+                            normalizedNumber = record.normalizedNumber,
+                            countryIso = record.countryIso,
+                            callType = record.callType,
+                            durationSeconds = record.durationSeconds,
+                            cachedName = record.cachedName,
+                            phoneAccountId = record.phoneAccountId,
+                            phoneAccountComponentName = record.phoneAccountComponentName,
+                            featuresMask = record.featuresMask,
+                            originClassification = record.originClassification,
+                            isRead = record.isRead,
+                            providerLastModifiedMs = record.providerLastModifiedMs,
+                            firstSeenEpochMs = if (record.firstSeenEpochMs > 0L) record.firstSeenEpochMs else now,
+                            lastSyncedEpochMs = now,
+                        )
+                    )
+                    inserted++
+                }
+
+                if (mode == RestoreMode.MERGE && inserted > 0) {
+                    val existingMeta = syncMetadataDao.get()
+                    if (existingMeta != null) {
+                        syncMetadataDao.upsert(
+                            existingMeta.copy(
+                                providerWatermarkDateMs = 0L,
+                                providerWatermarkModifiedMs = 0L,
+                            )
+                        )
+                    }
+                }
+            }
+
+            val totalAfter = callRecordDao.countAll()
+            RestoreResult.Success(
+                mode = mode,
+                inserted = inserted,
+                skippedDuplicates = skippedDuplicates,
+                totalArchivedAfter = totalAfter,
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            RestoreResult.Error(t.message ?: "Failed to restore backup archive.")
+        } finally {
+            syncMutex.unlock()
+        }
     }
 
     private data class BatchOutcome(

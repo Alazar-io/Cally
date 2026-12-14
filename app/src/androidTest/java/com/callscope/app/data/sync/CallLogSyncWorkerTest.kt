@@ -5,6 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
+import com.callscope.app.domain.backup.BackupCodec
+import com.callscope.app.domain.backup.BackupDocument
+import com.callscope.app.domain.backup.RestoreMode
+import com.callscope.app.domain.backup.RestoreResult
 import com.callscope.app.domain.model.ArchivedCallRecord
 import com.callscope.app.domain.model.ImportResult
 import com.callscope.app.domain.model.SyncMode
@@ -45,6 +49,12 @@ class CallLogSyncWorkerTest {
             lastMode = mode
             return result
         }
+
+        override suspend fun exportArchiveSnapshot(exportedAtEpochMs: Long): BackupDocument =
+            BackupCodec.buildDocument(emptyList(), exportedAtEpochMs)
+
+        override suspend fun restoreArchive(document: BackupDocument, mode: RestoreMode): RestoreResult =
+            RestoreResult.Success(mode, document.recordCount, 0, document.recordCount)
     }
 
     private fun buildWorker(

@@ -1,14 +1,22 @@
 package com.callscope.app.presentation.m1
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.permissions.DeviceInstallDiagnostics
+import com.callscope.app.data.platform.backup.BackupFileStore
+import com.callscope.app.data.platform.sim.SimAccountDataSource
 import com.callscope.app.data.sync.SyncScheduler
 import com.callscope.app.domain.analytics.AnalyticsPeriod
 import com.callscope.app.domain.analytics.CallAnalyticsEngine
 import com.callscope.app.domain.analytics.CallAnalyticsSnapshot
+import com.callscope.app.domain.backup.BackupCodec
+import com.callscope.app.domain.backup.BackupDocument
+import com.callscope.app.domain.backup.BackupParseResult
+import com.callscope.app.domain.backup.RestoreMode
+import com.callscope.app.domain.backup.RestoreResult
 import com.callscope.app.domain.contacts.ContactAnalyticsEngine
 import com.callscope.app.domain.contacts.ContactProfileSummary
 import com.callscope.app.domain.contacts.ContactSortOption
@@ -27,6 +35,9 @@ import com.callscope.app.domain.repository.CallArchiveRepository
 import com.callscope.app.domain.repository.ContactDirectorySnapshot
 import com.callscope.app.domain.repository.ContactsRepository
 import com.callscope.app.domain.repository.ContactsSyncResult
+import com.callscope.app.domain.sim.OsSimAccountInfo
+import com.callscope.app.domain.sim.SimInventory
+import com.callscope.app.domain.sim.SimMetadataResolver
 import com.callscope.app.presentation.theme.ThemeMode
 import com.callscope.app.presentation.theme.ThemePreferences
 import kotlinx.coroutines.CoroutineDispatcher
@@ -43,9 +54,11 @@ import kotlinx.coroutines.launch
 data class CallArchiveUiState(
     val permissionState: CallLogPermissionState = CallLogPermissionState.NOT_REQUESTED,
     val contactsPermissionGranted: Boolean = false,
+    val phoneStatePermissionGranted: Boolean = false,
     val diagnostics: DeviceInstallDiagnostics? = null,
     val isSyncing: Boolean = false,
     val isRefreshingContacts: Boolean = false,
+    val isBackupBusy: Boolean = false,
     val activeTrigger: SyncTrigger? = null,
     val maskNumbers: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -53,6 +66,7 @@ data class CallArchiveUiState(
     val historyQuery: String = "",
     val historyTypeFilter: HistoryCallTypeFilter = HistoryCallTypeFilter.ALL,
     val historyDateFilter: HistoryDateFilter = HistoryDateFilter.ALL_TIME,
+    val historySimFilterAccountId: String? = null,
     val contactsQuery: String = "",
     val contactsSortOption: ContactSortOption = ContactSortOption.MOST_CALLS,
     val selectedContactKey: String? = null,
@@ -62,33 +76,44 @@ data class CallArchiveUiState(
     val contactProfiles: List<ContactProfileSummary> = emptyList(),
     val selectedContactProfile: ContactProfileSummary? = null,
     val contactDirectory: ContactDirectorySnapshot = ContactDirectorySnapshot(),
+    val simInventory: SimInventory = SimInventory(),
     val analytics: CallAnalyticsSnapshot? = null,
     val syncStatus: SyncStatusSnapshot? = null,
     val backgroundSchedule: BackgroundSyncScheduleInfo = BackgroundSyncScheduleInfo(
         state = BackgroundScheduleState.NOT_SCHEDULED,
     ),
+    val pendingBackupDocument: BackupDocument? = null,
     val lastRunSummary: String? = null,
     val contactsErrorMessage: String? = null,
+    val backupStatusMessage: String? = null,
+    val backupErrorMessage: String? = null,
     val errorMessage: String? = null,
 )
 
 private data class ControlState(
     val permissionState: CallLogPermissionState = CallLogPermissionState.NOT_REQUESTED,
     val contactsPermissionGranted: Boolean = false,
+    val phoneStatePermissionGranted: Boolean = false,
     val diagnostics: DeviceInstallDiagnostics? = null,
     val isSyncing: Boolean = false,
     val isRefreshingContacts: Boolean = false,
+    val isBackupBusy: Boolean = false,
     val activeTrigger: SyncTrigger? = null,
     val maskNumbers: Boolean = true,
     val selectedPeriod: AnalyticsPeriod = AnalyticsPeriod.THIRTY_DAYS,
     val historyQuery: String = "",
     val historyTypeFilter: HistoryCallTypeFilter = HistoryCallTypeFilter.ALL,
     val historyDateFilter: HistoryDateFilter = HistoryDateFilter.ALL_TIME,
+    val historySimFilterAccountId: String? = null,
     val contactsQuery: String = "",
     val contactsSortOption: ContactSortOption = ContactSortOption.MOST_CALLS,
     val selectedContactKey: String? = null,
+    val osSimAccounts: Map<String, OsSimAccountInfo> = emptyMap(),
+    val pendingBackupDocument: BackupDocument? = null,
     val lastRunSummary: String? = null,
     val contactsErrorMessage: String? = null,
+    val backupStatusMessage: String? = null,
+    val backupErrorMessage: String? = null,
     val errorMessage: String? = null,
 )
 
@@ -103,6 +128,8 @@ class CallArchiveViewModel(
     private val contactsRepository: ContactsRepository,
     private val syncScheduler: SyncScheduler,
     private val themePreferences: ThemePreferences,
+    private val simAccountDataSource: SimAccountDataSource = NoOpSimAccountDataSource,
+    private val backupFileStore: BackupFileStore = NoOpBackupFileStore,
     private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
     private val foregroundCooldownMs: Long = DEFAULT_FOREGROUND_COOLDOWN_MS,
     computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
@@ -165,11 +192,21 @@ class CallArchiveViewModel(
             null
         }
 
+        val simInventory = SimMetadataResolver.resolve(
+            records = resolvedRecords,
+            osAccounts = control.osSimAccounts,
+        )
+
+        val effectiveSimFilter = control.historySimFilterAccountId?.takeIf { accountId ->
+            simInventory.labelsByAccountId.containsKey(accountId)
+        }
+
         val filteredHistory = HistoryFilterEngine.filter(
             records = resolvedRecords,
             query = control.historyQuery,
             typeFilter = control.historyTypeFilter,
             dateFilter = control.historyDateFilter,
+            simFilterAccountId = effectiveSimFilter,
             directory = directory,
             nowEpochMs = now,
         )
@@ -205,9 +242,11 @@ class CallArchiveViewModel(
         CallArchiveUiState(
             permissionState = control.permissionState,
             contactsPermissionGranted = control.contactsPermissionGranted,
+            phoneStatePermissionGranted = control.phoneStatePermissionGranted,
             diagnostics = control.diagnostics,
             isSyncing = control.isSyncing || dbInProgress,
             isRefreshingContacts = control.isRefreshingContacts,
+            isBackupBusy = control.isBackupBusy,
             activeTrigger = control.activeTrigger ?: observed.syncStatus?.takeIf { dbInProgress }?.lastSyncTrigger,
             maskNumbers = control.maskNumbers,
             themeMode = themeMode,
@@ -215,6 +254,7 @@ class CallArchiveViewModel(
             historyQuery = control.historyQuery,
             historyTypeFilter = control.historyTypeFilter,
             historyDateFilter = control.historyDateFilter,
+            historySimFilterAccountId = effectiveSimFilter,
             contactsQuery = control.contactsQuery,
             contactsSortOption = control.contactsSortOption,
             selectedContactKey = control.selectedContactKey,
@@ -224,11 +264,15 @@ class CallArchiveViewModel(
             contactProfiles = filteredProfiles,
             selectedContactProfile = selectedProfile,
             contactDirectory = directory,
+            simInventory = simInventory,
             analytics = analytics,
             syncStatus = observed.syncStatus,
             backgroundSchedule = scheduleInfo,
+            pendingBackupDocument = control.pendingBackupDocument,
             lastRunSummary = control.lastRunSummary,
             contactsErrorMessage = control.contactsErrorMessage,
+            backupStatusMessage = control.backupStatusMessage,
+            backupErrorMessage = control.backupErrorMessage,
             errorMessage = control.errorMessage,
         )
     }
@@ -242,14 +286,17 @@ class CallArchiveViewModel(
     fun updateEnvironmentAndPermission(
         permissionState: CallLogPermissionState,
         contactsPermissionGranted: Boolean = controlState.value.contactsPermissionGranted,
+        phoneStatePermissionGranted: Boolean = controlState.value.phoneStatePermissionGranted,
         diagnostics: DeviceInstallDiagnostics,
     ) {
         val previousCallLog = controlState.value.permissionState
         val previousContacts = controlState.value.contactsPermissionGranted
+        val previousPhoneState = controlState.value.phoneStatePermissionGranted
         controlState.update {
             it.copy(
                 permissionState = permissionState,
                 contactsPermissionGranted = contactsPermissionGranted,
+                phoneStatePermissionGranted = phoneStatePermissionGranted,
                 diagnostics = diagnostics,
                 errorMessage = if (permissionState != CallLogPermissionState.GRANTED) null else it.errorMessage,
             )
@@ -278,6 +325,23 @@ class CallArchiveViewModel(
             refreshContactsDirectory()
         } else if (!contactsPermissionGranted) {
             hasRefreshedContactsThisSession = false
+        }
+
+        if (phoneStatePermissionGranted && (!previousPhoneState || controlState.value.osSimAccounts.isEmpty())) {
+            refreshOsSimAccounts()
+        } else if (!phoneStatePermissionGranted && controlState.value.osSimAccounts.isNotEmpty()) {
+            controlState.update { it.copy(osSimAccounts = emptyMap()) }
+        }
+    }
+
+    private fun refreshOsSimAccounts() {
+        viewModelScope.launch {
+            val osMap = try {
+                simAccountDataSource.readAvailableOsSimAccounts()
+            } catch (_: Throwable) {
+                emptyMap()
+            }
+            controlState.update { it.copy(osSimAccounts = osMap) }
         }
     }
 
@@ -333,6 +397,149 @@ class CallArchiveViewModel(
 
     fun selectHistoryDateFilter(filter: HistoryDateFilter) {
         controlState.update { it.copy(historyDateFilter = filter) }
+    }
+
+    fun selectHistorySimFilter(accountId: String?) {
+        controlState.update { it.copy(historySimFilterAccountId = accountId) }
+    }
+
+    fun exportBackupToUri(uri: Uri) {
+        if (controlState.value.isBackupBusy) return
+        viewModelScope.launch {
+            controlState.update {
+                it.copy(
+                    isBackupBusy = true,
+                    backupStatusMessage = null,
+                    backupErrorMessage = null,
+                )
+            }
+            val result = runCatching {
+                val doc = repository.exportArchiveSnapshot(clockEpochMs())
+                val json = BackupCodec.encode(doc)
+                backupFileStore.writeText(uri, json).getOrThrow()
+                doc.recordCount
+            }
+            result.fold(
+                onSuccess = { count ->
+                    controlState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            backupStatusMessage = "Exported $count call record(s) to local backup file.",
+                            backupErrorMessage = null,
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    controlState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            backupErrorMessage = err.message ?: "Failed to export backup file.",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun inspectBackupFromUri(uri: Uri) {
+        if (controlState.value.isBackupBusy) return
+        viewModelScope.launch {
+            controlState.update {
+                it.copy(
+                    isBackupBusy = true,
+                    backupStatusMessage = null,
+                    backupErrorMessage = null,
+                )
+            }
+            val readResult = backupFileStore.readText(uri)
+            readResult.fold(
+                onSuccess = { rawJson ->
+                    when (val parsed = BackupCodec.decodeAndValidate(rawJson)) {
+                        is BackupParseResult.Valid -> {
+                            controlState.update {
+                                it.copy(
+                                    isBackupBusy = false,
+                                    pendingBackupDocument = parsed.document,
+                                    backupErrorMessage = null,
+                                )
+                            }
+                        }
+
+                        is BackupParseResult.UnsupportedVersion -> {
+                            controlState.update {
+                                it.copy(
+                                    isBackupBusy = false,
+                                    pendingBackupDocument = null,
+                                    backupErrorMessage = "Unsupported backup format version v${parsed.version}. Update CallScope to restore this file.",
+                                )
+                            }
+                        }
+
+                        is BackupParseResult.Invalid -> {
+                            controlState.update {
+                                it.copy(
+                                    isBackupBusy = false,
+                                    pendingBackupDocument = null,
+                                    backupErrorMessage = parsed.reason,
+                                )
+                            }
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    controlState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            backupErrorMessage = err.message ?: "Unable to read selected backup file.",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun dismissPendingBackup() {
+        controlState.update { it.copy(pendingBackupDocument = null) }
+    }
+
+    fun confirmRestore(mode: RestoreMode) {
+        val doc = controlState.value.pendingBackupDocument ?: return
+        if (controlState.value.isBackupBusy) return
+        viewModelScope.launch {
+            controlState.update {
+                it.copy(
+                    isBackupBusy = true,
+                    pendingBackupDocument = null,
+                    backupStatusMessage = null,
+                    backupErrorMessage = null,
+                )
+            }
+            when (val res = repository.restoreArchive(doc, mode)) {
+                is RestoreResult.Success -> {
+                    val modeText = if (res.mode == RestoreMode.REPLACE) "Replaced archive" else "Merged backup"
+                    controlState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            backupStatusMessage = "$modeText: ${res.inserted} inserted, ${res.skippedDuplicates} duplicate(s) skipped (${res.totalArchivedAfter} total archived).",
+                            backupErrorMessage = null,
+                        )
+                    }
+                }
+
+                is RestoreResult.Error -> {
+                    controlState.update {
+                        it.copy(
+                            isBackupBusy = false,
+                            backupErrorMessage = res.message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearBackupMessages() {
+        controlState.update { it.copy(backupStatusMessage = null, backupErrorMessage = null) }
     }
 
     fun updateContactsQuery(query: String) {
@@ -445,6 +652,8 @@ class CallArchiveViewModel(
         private val contactsRepository: ContactsRepository,
         private val syncScheduler: SyncScheduler,
         private val themePreferences: ThemePreferences,
+        private val simAccountDataSource: SimAccountDataSource = NoOpSimAccountDataSource,
+        private val backupFileStore: BackupFileStore = NoOpBackupFileStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -456,6 +665,8 @@ class CallArchiveViewModel(
                 contactsRepository = contactsRepository,
                 syncScheduler = syncScheduler,
                 themePreferences = themePreferences,
+                simAccountDataSource = simAccountDataSource,
+                backupFileStore = backupFileStore,
             ) as T
         }
     }
@@ -463,4 +674,16 @@ class CallArchiveViewModel(
     companion object {
         const val DEFAULT_FOREGROUND_COOLDOWN_MS = 30_000L
     }
+}
+
+private object NoOpSimAccountDataSource : SimAccountDataSource {
+    override suspend fun readAvailableOsSimAccounts() = emptyMap<String, OsSimAccountInfo>()
+}
+
+private object NoOpBackupFileStore : BackupFileStore {
+    override suspend fun writeText(uri: Uri, content: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("Backup file store not configured"))
+
+    override suspend fun readText(uri: Uri): Result<String> =
+        Result.failure(UnsupportedOperationException("Backup file store not configured"))
 }

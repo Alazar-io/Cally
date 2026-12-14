@@ -1,5 +1,8 @@
 package com.callscope.app.domain.repository
 
+import com.callscope.app.domain.backup.BackupDocument
+import com.callscope.app.domain.backup.RestoreMode
+import com.callscope.app.domain.backup.RestoreResult
 import com.callscope.app.domain.model.ArchivedCallRecord
 import com.callscope.app.domain.model.ImportResult
 import com.callscope.app.domain.model.SyncMode
@@ -30,6 +33,13 @@ interface CallArchiveRepository {
             batchSize = batchSize,
         )
     }
+
+    suspend fun exportArchiveSnapshot(exportedAtEpochMs: Long): BackupDocument
+
+    suspend fun restoreArchive(
+        document: BackupDocument,
+        mode: RestoreMode,
+    ): RestoreResult
 
     companion object {
         const val DEFAULT_BATCH_SIZE = 100

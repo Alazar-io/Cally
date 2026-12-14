@@ -3,8 +3,12 @@ package com.callscope.app
 import android.app.Application
 import com.callscope.app.core.permissions.PermissionDiagnostics
 import com.callscope.app.data.local.database.CallScopeDatabase
+import com.callscope.app.data.platform.backup.AndroidBackupFileStore
+import com.callscope.app.data.platform.backup.BackupFileStore
 import com.callscope.app.data.platform.calllog.AndroidCallLogDataSource
 import com.callscope.app.data.platform.contacts.SystemContactsDataSource
+import com.callscope.app.data.platform.sim.AndroidSimAccountDataSource
+import com.callscope.app.data.platform.sim.SimAccountDataSource
 import com.callscope.app.data.repository.RoomCallArchiveRepository
 import com.callscope.app.data.repository.RoomContactsRepository
 import com.callscope.app.data.sync.CallArchiveRepositoryProvider
@@ -41,6 +45,14 @@ class CallScopeApplication : Application(), CallArchiveRepositoryProvider {
 
     val themePreferences: ThemePreferences by lazy {
         SharedPrefsThemePreferences(this)
+    }
+
+    val simAccountDataSource: SimAccountDataSource by lazy {
+        AndroidSimAccountDataSource(this)
+    }
+
+    val backupFileStore: BackupFileStore by lazy {
+        AndroidBackupFileStore(this)
     }
 
     override fun onCreate() {

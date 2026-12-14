@@ -15,6 +15,10 @@ import com.callscope.app.data.platform.calllog.ProviderCallRow
 import com.callscope.app.data.platform.contacts.ContactsDataSource
 import com.callscope.app.data.platform.contacts.ContactsReadResult
 import com.callscope.app.data.platform.contacts.ResolvedContactNumber
+import com.callscope.app.domain.backup.BackupCodec
+import com.callscope.app.domain.backup.BackupParseResult
+import com.callscope.app.domain.backup.RestoreMode
+import com.callscope.app.domain.backup.RestoreResult
 import com.callscope.app.domain.model.ImportResult
 import com.callscope.app.domain.model.ImportStatus
 import com.callscope.app.domain.model.SyncMode
@@ -582,5 +586,42 @@ class RoomCallArchiveRepositoryTest {
 
         permissionMissing = true
         assertEquals(ContactsSyncResult.PermissionMissing, contactsRepo.refreshFromSystemContacts())
+    }
+
+    @Test
+    fun backupExportAndRestore_mergePreventsDuplicates_andReplaceAtomicallyReplacesArchive() = runTest {
+        val initialRows = listOf(
+            row(id = 1L, dateMs = 1_700_000_100_000L, number = "+14155550101", duration = 25L),
+            row(id = 2L, dateMs = 1_700_000_200_000L, number = "+14155550102", duration = 50L),
+        )
+        val source = FakeProviderSource(initialRows)
+        val repo = RoomCallArchiveRepository(database, source, clockEpochMs = { 1_700_001_000_000L })
+        repo.sync(SyncTrigger.MANUAL_FULL, SyncMode.FULL)
+        assertEquals(2, database.callRecordDao().countAll())
+
+        // Export archive snapshot and encode/decode through BackupCodec
+        val exported = repo.exportArchiveSnapshot(exportedAtEpochMs = 1_700_002_000_000L)
+        val encodedJson = BackupCodec.encode(exported)
+        val parsed = BackupCodec.decodeAndValidate(encodedJson)
+        assertTrue(parsed is BackupParseResult.Valid)
+        val validDoc = (parsed as BackupParseResult.Valid).document
+        assertEquals(2, validDoc.recordCount)
+
+        // Add one new row into DB, then MERGE old backup -> duplicates skipped, 3rd record preserved
+        source.rows = initialRows + row(id = 3L, dateMs = 1_700_000_300_000L, number = "+14155550103", duration = 15L)
+        repo.sync(SyncTrigger.MANUAL_FULL, SyncMode.FULL)
+        assertEquals(3, database.callRecordDao().countAll())
+
+        val mergeResult = repo.restoreArchive(validDoc, RestoreMode.MERGE) as RestoreResult.Success
+        assertEquals(0, mergeResult.inserted)
+        assertEquals(2, mergeResult.skippedDuplicates)
+        assertEquals(3, mergeResult.totalArchivedAfter)
+        assertEquals(3, database.callRecordDao().countAll())
+
+        // REPLACE removes the extra 3rd row and restores the exact 2 backup records cleanly
+        val replaceResult = repo.restoreArchive(validDoc, RestoreMode.REPLACE) as RestoreResult.Success
+        assertEquals(2, replaceResult.inserted)
+        assertEquals(2, replaceResult.totalArchivedAfter)
+        assertEquals(2, database.callRecordDao().countAll())
     }
 }

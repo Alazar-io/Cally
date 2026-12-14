@@ -250,6 +250,42 @@ fun OverviewScreen(
                     }
                 }
 
+                if (uiState.simInventory.hasReliableMultiSim) {
+                    item(key = "overview_dual_sim") {
+                        CallScopeCard {
+                            Text(
+                                text = "SIM Activity",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            uiState.simInventory.accounts.forEach { account ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = account.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = "${account.callCount} calls • ${DurationFormatter.formatSeconds(account.totalDurationSeconds)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            if (uiState.simInventory.recordsMissingSimMetadata > 0) {
+                                Text(
+                                    text = "${uiState.simInventory.recordsMissingSimMetadata} record(s) have no SIM metadata and remain preserved.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 item(key = "recent_header") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -273,6 +309,7 @@ fun OverviewScreen(
                     CallRecordRowCard(
                         record = record,
                         maskNumbers = uiState.maskNumbers,
+                        simLabel = record.phoneAccountId?.let { uiState.simInventory.labelsByAccountId[it] },
                     )
                 }
             }

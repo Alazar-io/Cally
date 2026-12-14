@@ -23,6 +23,9 @@ import com.callscope.app.data.sync.CallLogForegroundObserver
 import com.callscope.app.presentation.m1.CallArchiveViewModel
 import com.callscope.app.presentation.navigation.CallScopeAppShell
 import com.callscope.app.presentation.theme.CallScopeTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
 
@@ -33,6 +36,8 @@ class MainActivity : ComponentActivity() {
             contactsRepository = app.contactsRepository,
             syncScheduler = app.syncScheduler,
             themePreferences = app.themePreferences,
+            simAccountDataSource = app.simAccountDataSource,
+            backupFileStore = app.backupFileStore,
         )
     }
 
@@ -64,6 +69,28 @@ class MainActivity : ComponentActivity() {
                 syncPermissionsAndObserver()
             }
 
+            val phoneStatePermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) {
+                syncPermissionsAndObserver()
+            }
+
+            val createBackupLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.CreateDocument("application/json"),
+            ) { uri: Uri? ->
+                if (uri != null) {
+                    viewModel.exportBackupToUri(uri)
+                }
+            }
+
+            val openBackupLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument(),
+            ) { uri: Uri? ->
+                if (uri != null) {
+                    viewModel.inspectBackupFromUri(uri)
+                }
+            }
+
             LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
                 syncPermissionsAndObserver()
             }
@@ -81,6 +108,9 @@ class MainActivity : ComponentActivity() {
                     },
                     onRequestContactsPermission = {
                         contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    },
+                    onRequestPhoneStatePermission = {
+                        phoneStatePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
                     },
                     onRefreshContacts = {
                         syncPermissionsAndObserver()
@@ -107,10 +137,22 @@ class MainActivity : ComponentActivity() {
                     onHistoryQueryChange = viewModel::updateHistoryQuery,
                     onSelectHistoryDateFilter = viewModel::selectHistoryDateFilter,
                     onSelectHistoryTypeFilter = viewModel::selectHistoryTypeFilter,
+                    onSelectHistorySimFilter = viewModel::selectHistorySimFilter,
                     onContactsQueryChange = viewModel::updateContactsQuery,
                     onSelectContactsSortOption = viewModel::selectContactsSortOption,
                     onSelectContactProfile = viewModel::selectContactProfile,
                     onOpenContactForRecord = viewModel::openContactForRecord,
+                    onLaunchExportBackup = {
+                        val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
+                            .withZone(ZoneId.systemDefault())
+                            .format(Instant.now())
+                        createBackupLauncher.launch("callscope-backup-$stamp.json")
+                    },
+                    onLaunchRestorePicker = {
+                        openBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                    },
+                    onConfirmRestore = viewModel::confirmRestore,
+                    onDismissPendingBackup = viewModel::dismissPendingBackup,
                 )
             }
         }
@@ -119,10 +161,12 @@ class MainActivity : ComponentActivity() {
     private fun syncPermissionsAndObserver() {
         val permissionState = PermissionDiagnostics.resolveCallLogPermissionState(this)
         val contactsGranted = PermissionDiagnostics.hasReadContactsPermission(this)
+        val phoneStateGranted = PermissionDiagnostics.hasReadPhoneStatePermission(this)
         val diagnostics = PermissionDiagnostics.collectDeviceInstallDiagnostics(this)
         viewModel.updateEnvironmentAndPermission(
             permissionState = permissionState,
             contactsPermissionGranted = contactsGranted,
+            phoneStatePermissionGranted = phoneStateGranted,
             diagnostics = diagnostics,
         )
         if (permissionState == CallLogPermissionState.GRANTED) {

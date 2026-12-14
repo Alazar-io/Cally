@@ -5,6 +5,10 @@ import com.callscope.app.core.permissions.DeviceInstallDiagnostics
 import com.callscope.app.data.platform.calllog.CallTypeKind
 import com.callscope.app.data.platform.calllog.OriginClassification
 import com.callscope.app.data.sync.SyncScheduler
+import com.callscope.app.domain.backup.BackupCodec
+import com.callscope.app.domain.backup.BackupDocument
+import com.callscope.app.domain.backup.RestoreMode
+import com.callscope.app.domain.backup.RestoreResult
 import com.callscope.app.domain.model.ArchivedCallRecord
 import com.callscope.app.domain.model.BackgroundScheduleState
 import com.callscope.app.domain.model.BackgroundSyncScheduleInfo
@@ -164,6 +168,12 @@ class CallArchiveViewModelTest {
             }
             return nextResult
         }
+
+        override suspend fun exportArchiveSnapshot(exportedAtEpochMs: Long): BackupDocument =
+            BackupCodec.buildDocument(emptyList(), exportedAtEpochMs)
+
+        override suspend fun restoreArchive(document: BackupDocument, mode: RestoreMode): RestoreResult =
+            RestoreResult.Success(mode, document.recordCount, 0, document.recordCount)
     }
 
     @Test
