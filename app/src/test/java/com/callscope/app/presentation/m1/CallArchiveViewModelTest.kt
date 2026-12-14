@@ -14,6 +14,9 @@ import com.callscope.app.domain.model.SyncMode
 import com.callscope.app.domain.model.SyncStatusSnapshot
 import com.callscope.app.domain.model.SyncTrigger
 import com.callscope.app.domain.repository.CallArchiveRepository
+import com.callscope.app.domain.repository.ContactDirectorySnapshot
+import com.callscope.app.domain.repository.ContactsRepository
+import com.callscope.app.domain.repository.ContactsSyncResult
 import com.callscope.app.presentation.theme.ThemeMode
 import com.callscope.app.presentation.theme.ThemePreferences
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +85,16 @@ class CallArchiveViewModelTest {
         }
 
         override fun observeBackgroundScheduleInfo(): Flow<BackgroundSyncScheduleInfo> = scheduleFlow
+    }
+
+    private class FakeContactsRepository : ContactsRepository {
+        val directoryFlow = MutableStateFlow(ContactDirectorySnapshot())
+        var refreshCalls = 0
+        override fun observeDirectory(): Flow<ContactDirectorySnapshot> = directoryFlow
+        override suspend fun refreshFromSystemContacts(): ContactsSyncResult {
+            refreshCalls++
+            return ContactsSyncResult.Success(0, 0)
+        }
     }
 
     private class FakeCallArchiveRepository : CallArchiveRepository {
@@ -156,10 +169,12 @@ class CallArchiveViewModelTest {
     @Test
     fun `foreground resume schedules background sync and triggers incremental sync respecting cooldown`() = runTest {
         val repo = FakeCallArchiveRepository()
+        val contactsRepo = FakeContactsRepository()
         val scheduler = FakeSyncScheduler()
         var nowMs = 100_000L
         val viewModel = CallArchiveViewModel(
             repository = repo,
+            contactsRepository = contactsRepo,
             syncScheduler = scheduler,
             themePreferences = FakeThemePreferences(),
             clockEpochMs = { nowMs },
@@ -168,19 +183,19 @@ class CallArchiveViewModelTest {
         )
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
-        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics = diagnostics)
         advanceUntilIdle()
         assertEquals(1, scheduler.ensureCalls)
         assertEquals(listOf(SyncTrigger.FOREGROUND_RESUME to SyncMode.INCREMENTAL), repo.recordedCalls)
         assertEquals(BackgroundScheduleState.ENQUEUED, viewModel.uiState.value.backgroundSchedule.state)
 
         nowMs += 10_000L
-        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics = diagnostics)
         advanceUntilIdle()
         assertEquals(1, repo.recordedCalls.size)
 
         nowMs += 30_000L
-        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics = diagnostics)
         advanceUntilIdle()
         assertEquals(2, repo.recordedCalls.size)
         job.cancel()
@@ -189,18 +204,27 @@ class CallArchiveViewModelTest {
     @Test
     fun `revoking permission cancels background schedule and restoring permission resumes sync`() = runTest {
         val repo = FakeCallArchiveRepository()
+        val contactsRepo = FakeContactsRepository()
         val scheduler = FakeSyncScheduler()
         var nowMs = 100_000L
-        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences(), { nowMs }, 30_000L, testDispatcher)
+        val viewModel = CallArchiveViewModel(
+            repository = repo,
+            contactsRepository = contactsRepo,
+            syncScheduler = scheduler,
+            themePreferences = FakeThemePreferences(),
+            clockEpochMs = { nowMs },
+            foregroundCooldownMs = 30_000L,
+            computationDispatcher = testDispatcher,
+        )
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
-        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics = diagnostics)
         advanceUntilIdle()
         assertEquals(1, scheduler.ensureCalls)
         assertEquals(1, repo.recordedCalls.size)
 
         nowMs += 5_000L
-        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.DENIED_CAN_RETRY, diagnostics)
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.DENIED_CAN_RETRY, diagnostics = diagnostics)
         advanceUntilIdle()
         assertEquals(1, scheduler.cancelCalls)
         assertEquals(BackgroundScheduleState.CANCELLED, viewModel.uiState.value.backgroundSchedule.state)
@@ -211,7 +235,7 @@ class CallArchiveViewModelTest {
         assertEquals(1, repo.recordedCalls.size)
 
         nowMs += 1_000L
-        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics = diagnostics)
         advanceUntilIdle()
         assertEquals(2, scheduler.ensureCalls)
         assertEquals(2, repo.recordedCalls.size)
@@ -221,11 +245,20 @@ class CallArchiveViewModelTest {
     @Test
     fun `manual sync, full rescan, content observer, theme mode, and mask toggle work cleanly`() = runTest {
         val repo = FakeCallArchiveRepository()
+        val contactsRepo = FakeContactsRepository()
         val scheduler = FakeSyncScheduler()
-        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences(), { 100_000L }, 30_000L, testDispatcher)
+        val viewModel = CallArchiveViewModel(
+            repository = repo,
+            contactsRepository = contactsRepo,
+            syncScheduler = scheduler,
+            themePreferences = FakeThemePreferences(),
+            clockEpochMs = { 100_000L },
+            foregroundCooldownMs = 30_000L,
+            computationDispatcher = testDispatcher,
+        )
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
-        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics = diagnostics)
         advanceUntilIdle()
 
         viewModel.setThemeMode(ThemeMode.DARK)
@@ -261,11 +294,18 @@ class CallArchiveViewModelTest {
     @Test
     fun `manual sync when permission missing surfaces safe message without calling repository`() = runTest {
         val repo = FakeCallArchiveRepository()
+        val contactsRepo = FakeContactsRepository()
         val scheduler = FakeSyncScheduler()
-        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences(), computationDispatcher = testDispatcher)
+        val viewModel = CallArchiveViewModel(
+            repository = repo,
+            contactsRepository = contactsRepo,
+            syncScheduler = scheduler,
+            themePreferences = FakeThemePreferences(),
+            computationDispatcher = testDispatcher,
+        )
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
-        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.NOT_REQUESTED, diagnostics)
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.NOT_REQUESTED, diagnostics = diagnostics)
         advanceUntilIdle()
 
         viewModel.syncNow()

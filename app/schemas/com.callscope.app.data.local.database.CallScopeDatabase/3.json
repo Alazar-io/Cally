@@ -1,0 +1,339 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "cd3afa4558620b81681b0234c1ff5622",
+    "entities": [
+      {
+        "tableName": "call_records",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `provider_call_id` INTEGER, `base_fingerprint` TEXT NOT NULL, `dedup_key` TEXT NOT NULL, `collision_ordinal` INTEGER NOT NULL, `date_epoch_ms` INTEGER NOT NULL, `raw_number` TEXT NOT NULL, `normalized_number` TEXT, `country_iso` TEXT, `call_type` INTEGER NOT NULL, `duration_seconds` INTEGER NOT NULL, `cached_name` TEXT, `phone_account_id` TEXT, `phone_account_component_name` TEXT, `features_mask` INTEGER NOT NULL, `origin_classification` TEXT NOT NULL, `is_read` INTEGER NOT NULL, `provider_last_modified_ms` INTEGER NOT NULL, `first_seen_epoch_ms` INTEGER NOT NULL, `last_synced_epoch_ms` INTEGER NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerCallId",
+            "columnName": "provider_call_id",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "baseFingerprint",
+            "columnName": "base_fingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dedupKey",
+            "columnName": "dedup_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "collisionOrdinal",
+            "columnName": "collision_ordinal",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateEpochMs",
+            "columnName": "date_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rawNumber",
+            "columnName": "raw_number",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "normalizedNumber",
+            "columnName": "normalized_number",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "countryIso",
+            "columnName": "country_iso",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "callType",
+            "columnName": "call_type",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationSeconds",
+            "columnName": "duration_seconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cachedName",
+            "columnName": "cached_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "phoneAccountId",
+            "columnName": "phone_account_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "phoneAccountComponentName",
+            "columnName": "phone_account_component_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "featuresMask",
+            "columnName": "features_mask",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "originClassification",
+            "columnName": "origin_classification",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isRead",
+            "columnName": "is_read",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerLastModifiedMs",
+            "columnName": "provider_last_modified_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "firstSeenEpochMs",
+            "columnName": "first_seen_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSyncedEpochMs",
+            "columnName": "last_synced_epoch_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": true,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_call_records_dedup_key",
+            "unique": true,
+            "columnNames": [
+              "dedup_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_call_records_dedup_key` ON `${TABLE_NAME}` (`dedup_key`)"
+          },
+          {
+            "name": "index_call_records_base_fingerprint",
+            "unique": false,
+            "columnNames": [
+              "base_fingerprint"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_call_records_base_fingerprint` ON `${TABLE_NAME}` (`base_fingerprint`)"
+          },
+          {
+            "name": "index_call_records_date_epoch_ms",
+            "unique": false,
+            "columnNames": [
+              "date_epoch_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_call_records_date_epoch_ms` ON `${TABLE_NAME}` (`date_epoch_ms`)"
+          },
+          {
+            "name": "index_call_records_provider_call_id",
+            "unique": false,
+            "columnNames": [
+              "provider_call_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_call_records_provider_call_id` ON `${TABLE_NAME}` (`provider_call_id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "sync_metadata",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `last_import_started_epoch_ms` INTEGER, `last_successful_sync_epoch_ms` INTEGER, `provider_watermark_date_ms` INTEGER NOT NULL, `provider_watermark_modified_ms` INTEGER NOT NULL, `last_sync_trigger` TEXT, `last_import_status` TEXT NOT NULL, `consecutive_failure_count` INTEGER NOT NULL, `last_import_batch_count` INTEGER NOT NULL, `last_inserted_count` INTEGER NOT NULL, `last_updated_count` INTEGER NOT NULL, `last_unchanged_count` INTEGER NOT NULL, `last_error_message` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastImportStartedEpochMs",
+            "columnName": "last_import_started_epoch_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "lastSuccessfulSyncEpochMs",
+            "columnName": "last_successful_sync_epoch_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "providerWatermarkDateMs",
+            "columnName": "provider_watermark_date_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerWatermarkModifiedMs",
+            "columnName": "provider_watermark_modified_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastSyncTrigger",
+            "columnName": "last_sync_trigger",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastImportStatus",
+            "columnName": "last_import_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "consecutiveFailureCount",
+            "columnName": "consecutive_failure_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastImportBatchCount",
+            "columnName": "last_import_batch_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastInsertedCount",
+            "columnName": "last_inserted_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastUpdatedCount",
+            "columnName": "last_updated_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastUnchangedCount",
+            "columnName": "last_unchanged_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastErrorMessage",
+            "columnName": "last_error_message",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "contacts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`lookup_key` TEXT NOT NULL, `display_name` TEXT NOT NULL, `last_updated_ms` INTEGER NOT NULL, PRIMARY KEY(`lookup_key`))",
+        "fields": [
+          {
+            "fieldPath": "lookupKey",
+            "columnName": "lookup_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "display_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastUpdatedMs",
+            "columnName": "last_updated_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "lookup_key"
+          ]
+        }
+      },
+      {
+        "tableName": "phone_number_mappings",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`number_key` TEXT NOT NULL, `contact_lookup_key` TEXT NOT NULL, `raw_number` TEXT NOT NULL, `label` TEXT, PRIMARY KEY(`number_key`))",
+        "fields": [
+          {
+            "fieldPath": "numberKey",
+            "columnName": "number_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contactLookupKey",
+            "columnName": "contact_lookup_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "rawNumber",
+            "columnName": "raw_number",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "number_key"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_phone_number_mappings_contact_lookup_key",
+            "unique": false,
+            "columnNames": [
+              "contact_lookup_key"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_phone_number_mappings_contact_lookup_key` ON `${TABLE_NAME}` (`contact_lookup_key`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'cd3afa4558620b81681b0234c1ff5622')"
+    ]
+  }
+}

@@ -29,6 +29,10 @@ import androidx.compose.ui.res.painterResource
 import com.callscope.app.R
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.domain.analytics.AnalyticsPeriod
+import com.callscope.app.domain.contacts.ContactSortOption
+import com.callscope.app.domain.history.HistoryCallTypeFilter
+import com.callscope.app.domain.history.HistoryDateFilter
+import com.callscope.app.domain.model.ArchivedCallRecord
 import com.callscope.app.presentation.contacts.ContactsScreen
 import com.callscope.app.presentation.history.HistoryScreen
 import com.callscope.app.presentation.insights.InsightsScreen
@@ -52,12 +56,21 @@ enum class MainTab(
 fun CallScopeAppShell(
     uiState: CallArchiveUiState,
     onRequestPermission: () -> Unit,
+    onRequestContactsPermission: () -> Unit,
+    onRefreshContacts: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onSyncNow: () -> Unit,
     onFullRescan: () -> Unit,
     onToggleMaskNumbers: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onSelectAnalyticsPeriod: (AnalyticsPeriod) -> Unit,
+    onHistoryQueryChange: (String) -> Unit,
+    onSelectHistoryDateFilter: (HistoryDateFilter) -> Unit,
+    onSelectHistoryTypeFilter: (HistoryCallTypeFilter) -> Unit,
+    onContactsQueryChange: (String) -> Unit,
+    onSelectContactsSortOption: (ContactSortOption) -> Unit,
+    onSelectContactProfile: (String?) -> Unit,
+    onOpenContactForRecord: (ArchivedCallRecord) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
@@ -113,7 +126,12 @@ fun CallScopeAppShell(
                     MainTab.entries.forEach { tab ->
                         NavigationBarItem(
                             selected = selectedTab == tab,
-                            onClick = { selectedTab = tab },
+                            onClick = {
+                                if (tab == MainTab.CONTACTS && selectedTab != MainTab.CONTACTS) {
+                                    onSelectContactProfile(null)
+                                }
+                                selectedTab = tab
+                            },
                             icon = {
                                 Icon(
                                     painter = painterResource(tab.iconRes),
@@ -158,12 +176,26 @@ fun CallScopeAppShell(
 
                 MainTab.HISTORY.name -> HistoryScreen(
                     uiState = uiState,
+                    onQueryChange = onHistoryQueryChange,
+                    onSelectDateFilter = onSelectHistoryDateFilter,
+                    onSelectTypeFilter = onSelectHistoryTypeFilter,
+                    onRecordClick = { record ->
+                        onOpenContactForRecord(record)
+                        selectedTab = MainTab.CONTACTS
+                    },
                     onRequestPermission = onRequestPermission,
                     onOpenAppSettings = onOpenAppSettings,
                     onSyncNow = onSyncNow,
                 )
 
-                MainTab.CONTACTS.name -> ContactsScreen(uiState = uiState)
+                MainTab.CONTACTS.name -> ContactsScreen(
+                    uiState = uiState,
+                    onQueryChange = onContactsQueryChange,
+                    onSelectSort = onSelectContactsSortOption,
+                    onSelectProfile = onSelectContactProfile,
+                    onRequestContactsPermission = onRequestContactsPermission,
+                    onRefreshContacts = onRefreshContacts,
+                )
 
                 MainTab.INSIGHTS.name -> InsightsScreen(
                     uiState = uiState,

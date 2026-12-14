@@ -300,11 +300,16 @@ object CallAnalyticsEngine {
         maskNumbersForTopList: Boolean,
         contactKeySelector: ((ArchivedCallRecord) -> ContactGroupIdentity)?,
     ): List<TopContactMetric> {
-        val grouped = records.groupBy { record ->
-            contactKeySelector?.invoke(record) ?: defaultContactIdentity(record, maskNumbersForTopList)
-        }
+        val grouped = records
+            .map { record ->
+                val identity = contactKeySelector?.invoke(record) ?: defaultContactIdentity(record, maskNumbersForTopList)
+                identity to record
+            }
+            .groupBy { (identity, _) -> identity.key }
 
-        return grouped.map { (identity, groupRecords) ->
+        return grouped.map { (_, pairs) ->
+            val identity = pairs.first().first
+            val groupRecords = pairs.map { it.second }
             val completed = groupRecords.filter { isCompletedConversation(it) }
             TopContactMetric(
                 key = identity.key,

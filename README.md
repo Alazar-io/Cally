@@ -76,10 +76,11 @@ Do not proceed to the next milestone without review and approval.
 
 ## Current status
 
-**Milestone 4 — Analytics engine and visualizations — implemented and verified (`0.5.0-m4`).**
+**Milestone 5 — History and contact explorer — implemented and verified (`0.6.0-m5`).**
 
-- Room `2.8.5` (`CallScopeDatabase` **v2**, with explicit `MIGRATION_1_2` and exported schemas `1.json` & `2.json` in `app/schemas/`) tracks sync trigger, status, retry counts, watermarks, and archived call records locally.
-- Single-flight coalescing synchronization (`Mutex` + follow-up pass for mid-sync calls), 5-minute overlap incremental queries (`LAST_MODIFIED >= sinceMs OR DATE >= sinceMs`), foreground `ON_RESUME` refresh (30s cooldown), supplementary debounced `ContentObserver`, and deferred 6-hour battery-aware WorkManager `PeriodicWorkRequest` (`work-runtime-ktx:2.12.0`) with exponential backoff.
-- **18 JVM unit tests** and **13 Android instrumented tests on Samsung `SM-A155F` (Android 15)** pass with `0` failures and `0` skipped.
+- Room `2.8.5` (`CallScopeDatabase` **v3**, with explicit `MIGRATION_1_2`, `MIGRATION_2_3`, and exported schemas `1.json`–`3.json` in `app/schemas/`) stores `call_records`, `sync_metadata`, `contacts`, and `phone_number_mappings`.
+- Single-flight coalescing synchronization (`Mutex` + follow-up pass), 5-minute overlap incremental queries, foreground `ON_RESUME` refresh, debounced `ContentObserver`, and WorkManager 6-hour background sync.
+- Searchable chronological call history with date-window and call-type filters, plus an explicit `READ_CONTACTS` multi-number Contacts Explorer with per-contact breakdown and safe fallback when contacts permission is not granted.
+- **28 JVM unit tests** and **17 Android instrumented tests on Samsung `SM-A155F` (Android 15)** pass with `0` failures and `0` skipped.
 
 See `DEVELOPMENT_PLAN.md`, `ARCHITECTURE.md`, and `DECISIONS.md`.

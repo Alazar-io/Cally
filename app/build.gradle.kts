@@ -12,8 +12,8 @@ android {
         applicationId = "com.callscope.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5.0-m4"
+        versionCode = 6
+        versionName = "0.6.0-m5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

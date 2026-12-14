@@ -12,11 +12,16 @@ import com.callscope.app.data.platform.calllog.CallLogPageAnchor
 import com.callscope.app.data.platform.calllog.ProviderBatchResult
 import com.callscope.app.data.platform.calllog.ProviderCallLogSource
 import com.callscope.app.data.platform.calllog.ProviderCallRow
+import com.callscope.app.data.platform.contacts.ContactsDataSource
+import com.callscope.app.data.platform.contacts.ContactsReadResult
+import com.callscope.app.data.platform.contacts.ResolvedContactNumber
 import com.callscope.app.domain.model.ImportResult
 import com.callscope.app.domain.model.ImportStatus
 import com.callscope.app.domain.model.SyncMode
 import com.callscope.app.domain.model.SyncTrigger
+import com.callscope.app.domain.repository.ContactsSyncResult
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -185,7 +190,7 @@ class RoomCallArchiveRepositoryTest {
         v1Helper.close()
 
         val migratedDb = Room.databaseBuilder(context, CallScopeDatabase::class.java, dbName)
-            .addMigrations(CallScopeDatabase.MIGRATION_1_2)
+            .addMigrations(CallScopeDatabase.MIGRATION_1_2, CallScopeDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         try {
@@ -482,5 +487,100 @@ class RoomCallArchiveRepositoryTest {
         assertEquals(1, second.updated)
         assertEquals(2, database.callRecordDao().countAll())
         assertEquals(setOf(1, 2), database.callRecordDao().getAllOrdered().map { it.collisionOrdinal }.toSet())
+    }
+
+    @Test
+    fun migrate2To3_preservesExistingArchiveAndAddsContactsTables() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration-test-2-3.db"
+        context.deleteDatabase(dbName)
+
+        val v2Helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(
+                    object : SupportSQLiteOpenHelper.Callback(2) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            db.execSQL(
+                                "CREATE TABLE IF NOT EXISTS `call_records` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `provider_call_id` INTEGER, `base_fingerprint` TEXT NOT NULL, `dedup_key` TEXT NOT NULL, `collision_ordinal` INTEGER NOT NULL, `date_epoch_ms` INTEGER NOT NULL, `raw_number` TEXT NOT NULL, `normalized_number` TEXT, `country_iso` TEXT, `call_type` INTEGER NOT NULL, `duration_seconds` INTEGER NOT NULL, `cached_name` TEXT, `phone_account_id` TEXT, `phone_account_component_name` TEXT, `features_mask` INTEGER NOT NULL, `origin_classification` TEXT NOT NULL, `is_read` INTEGER NOT NULL, `provider_last_modified_ms` INTEGER NOT NULL, `first_seen_epoch_ms` INTEGER NOT NULL, `last_synced_epoch_ms` INTEGER NOT NULL)"
+                            )
+                            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_call_records_dedup_key` ON `call_records` (`dedup_key`)")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS `index_call_records_base_fingerprint` ON `call_records` (`base_fingerprint`)")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS `index_call_records_date_epoch_ms` ON `call_records` (`date_epoch_ms`)")
+                            db.execSQL("CREATE INDEX IF NOT EXISTS `index_call_records_provider_call_id` ON `call_records` (`provider_call_id`)")
+                            db.execSQL(
+                                "CREATE TABLE IF NOT EXISTS `sync_metadata` (`id` INTEGER NOT NULL, `last_import_started_epoch_ms` INTEGER, `last_successful_sync_epoch_ms` INTEGER, `provider_watermark_date_ms` INTEGER NOT NULL, `provider_watermark_modified_ms` INTEGER NOT NULL, `last_sync_trigger` TEXT, `last_import_status` TEXT NOT NULL, `consecutive_failure_count` INTEGER NOT NULL, `last_import_batch_count` INTEGER NOT NULL, `last_inserted_count` INTEGER NOT NULL, `last_updated_count` INTEGER NOT NULL, `last_unchanged_count` INTEGER NOT NULL, `last_error_message` TEXT, PRIMARY KEY(`id`))"
+                            )
+                            db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
+                            db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '97c93bd05cc0b67dc14b211a91f7f05e')")
+                        }
+
+                        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    }
+                )
+                .build()
+        )
+        v2Helper.writableDatabase.execSQL(
+            """
+            INSERT INTO call_records (
+                id, provider_call_id, base_fingerprint, dedup_key, collision_ordinal,
+                date_epoch_ms, raw_number, normalized_number, country_iso, call_type,
+                duration_seconds, cached_name, phone_account_id, phone_account_component_name,
+                features_mask, origin_classification, is_read, provider_last_modified_ms,
+                first_seen_epoch_ms, last_synced_epoch_ms
+            ) VALUES (
+                1, 10, 'fp1', 'fp1', 1, 1700000000000, '+14155550110', '+14155550110', 'US', 2,
+                45, 'Alice', '0', 'com.android.phone/TelephonyConnectionService',
+                64, 'CELLULAR_CANDIDATE', 1, 1700000000000, 1700000001000, 1700000001000
+            )
+            """.trimIndent()
+        )
+        v2Helper.close()
+
+        val migratedDb = Room.databaseBuilder(context, CallScopeDatabase::class.java, dbName)
+            .addMigrations(CallScopeDatabase.MIGRATION_1_2, CallScopeDatabase.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val records = migratedDb.callRecordDao().getAllOrdered()
+            assertEquals(1, records.size)
+            assertEquals("Alice", records.first().cachedName)
+            assertEquals(0, migratedDb.contactDao().observeAllContacts().first().size)
+        } finally {
+            migratedDb.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun contactsRepository_persistsMultiNumberMappingsAndHandlesPermissionMissing() = runTest {
+        var permissionMissing = false
+        val fakeDataSource = object : ContactsDataSource {
+            override suspend fun readAllPhoneNumbers(): ContactsReadResult {
+                return if (permissionMissing) {
+                    ContactsReadResult.PermissionMissing
+                } else {
+                    ContactsReadResult.Success(
+                        listOf(
+                            ResolvedContactNumber("k1", "Alice", "+14155550101", "+14155550101", "Mobile"),
+                            ResolvedContactNumber("k1", "Alice", "+14155550102", "+14155550102", "Work"),
+                        )
+                    )
+                }
+            }
+        }
+        val contactsRepo = RoomContactsRepository(database, fakeDataSource, clockEpochMs = { 1_700_000_000_000L })
+
+        val success = contactsRepo.refreshFromSystemContacts() as ContactsSyncResult.Success
+        assertEquals(1, success.contactsCount)
+        assertEquals(2, success.mappingsCount)
+
+        val snapshot = contactsRepo.observeDirectory().first()
+        assertEquals("Alice", snapshot.namesByLookupKey["k1"])
+        assertEquals("k1", snapshot.lookupKeyByNumberKey["+14155550101"])
+        assertEquals("k1", snapshot.lookupKeyByNumberKey["+14155550102"])
+
+        permissionMissing = true
+        assertEquals(ContactsSyncResult.PermissionMissing, contactsRepo.refreshFromSystemContacts())
     }
 }

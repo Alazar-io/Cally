@@ -42,6 +42,13 @@ object PermissionDiagnostics {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    fun hasReadContactsPermission(context: Context): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CONTACTS,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
     fun markPermissionRequested(context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()

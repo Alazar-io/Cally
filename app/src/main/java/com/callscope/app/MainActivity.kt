@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
         val app = application as CallScopeApplication
         CallArchiveViewModel.Factory(
             repository = app.callArchiveRepository,
+            contactsRepository = app.contactsRepository,
             syncScheduler = app.syncScheduler,
             themePreferences = app.themePreferences,
         )
@@ -51,14 +52,20 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val context = LocalContext.current
 
-            val permissionLauncher = rememberLauncherForActivityResult(
+            val callLogPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission(),
             ) {
-                syncPermissionAndObserver()
+                syncPermissionsAndObserver()
+            }
+
+            val contactsPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) {
+                syncPermissionsAndObserver()
             }
 
             LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                syncPermissionAndObserver()
+                syncPermissionsAndObserver()
             }
 
             LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
@@ -70,7 +77,14 @@ class MainActivity : ComponentActivity() {
                     uiState = uiState,
                     onRequestPermission = {
                         PermissionDiagnostics.markPermissionRequested(context)
-                        permissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
+                        callLogPermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
+                    },
+                    onRequestContactsPermission = {
+                        contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                    },
+                    onRefreshContacts = {
+                        syncPermissionsAndObserver()
+                        viewModel.refreshContactsDirectory()
                     },
                     onOpenAppSettings = {
                         val intent = Intent(
@@ -80,26 +94,35 @@ class MainActivity : ComponentActivity() {
                         startActivity(intent)
                     },
                     onSyncNow = {
-                        syncPermissionAndObserver()
+                        syncPermissionsAndObserver()
                         viewModel.syncNow()
                     },
                     onFullRescan = {
-                        syncPermissionAndObserver()
+                        syncPermissionsAndObserver()
                         viewModel.fullRescan()
                     },
                     onToggleMaskNumbers = viewModel::toggleMaskNumbers,
                     onThemeModeChange = viewModel::setThemeMode,
                     onSelectAnalyticsPeriod = viewModel::selectAnalyticsPeriod,
+                    onHistoryQueryChange = viewModel::updateHistoryQuery,
+                    onSelectHistoryDateFilter = viewModel::selectHistoryDateFilter,
+                    onSelectHistoryTypeFilter = viewModel::selectHistoryTypeFilter,
+                    onContactsQueryChange = viewModel::updateContactsQuery,
+                    onSelectContactsSortOption = viewModel::selectContactsSortOption,
+                    onSelectContactProfile = viewModel::selectContactProfile,
+                    onOpenContactForRecord = viewModel::openContactForRecord,
                 )
             }
         }
     }
 
-    private fun syncPermissionAndObserver() {
+    private fun syncPermissionsAndObserver() {
         val permissionState = PermissionDiagnostics.resolveCallLogPermissionState(this)
+        val contactsGranted = PermissionDiagnostics.hasReadContactsPermission(this)
         val diagnostics = PermissionDiagnostics.collectDeviceInstallDiagnostics(this)
         viewModel.updateEnvironmentAndPermission(
             permissionState = permissionState,
+            contactsPermissionGranted = contactsGranted,
             diagnostics = diagnostics,
         )
         if (permissionState == CallLogPermissionState.GRANTED) {
