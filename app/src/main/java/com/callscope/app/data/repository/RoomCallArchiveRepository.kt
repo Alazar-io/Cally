@@ -186,6 +186,7 @@ class RoomCallArchiveRepository(
         var maxDateMs = previousMetadata?.providerWatermarkDateMs ?: 0L
         var maxModifiedMs = previousMetadata?.providerWatermarkModifiedMs ?: 0L
         val claimedLocalIdsInRun = mutableSetOf<Long>()
+        val seenProviderIdsInRun = mutableSetOf<Long>()
 
         try {
             while (true) {
@@ -252,6 +253,7 @@ class RoomCallArchiveRepository(
                                 rows = batch.rows,
                                 syncEpochMs = clockEpochMs(),
                                 claimedLocalIdsInRun = claimedLocalIdsInRun,
+                                seenProviderIdsInRun = seenProviderIdsInRun,
                             )
                             totalProcessed += batch.rows.size
                             inserted += batchOutcome.inserted
@@ -323,6 +325,7 @@ class RoomCallArchiveRepository(
         rows: List<ProviderCallRow>,
         syncEpochMs: Long,
         claimedLocalIdsInRun: MutableSet<Long>,
+        seenProviderIdsInRun: MutableSet<Long>,
     ): BatchOutcome {
         var inserted = 0
         var updated = 0
@@ -334,6 +337,11 @@ class RoomCallArchiveRepository(
             for (row in rows) {
                 maxDateMs = maxOf(maxDateMs, row.dateEpochMs)
                 maxModifiedMs = maxOf(maxModifiedMs, row.providerLastModifiedMs)
+
+                if (!seenProviderIdsInRun.add(row.providerCallId)) {
+                    unchanged++
+                    continue
+                }
 
                 val baseFingerprint = CallIdentityResolver.computeBaseFingerprint(row)
                 val providerMatch = callRecordDao.findByProviderIdentity(
@@ -355,20 +363,30 @@ class RoomCallArchiveRepository(
                         claimedLocalIdsInRun = claimedLocalIdsInRun,
                     )
                 ) {
+                    is CallIdentityResolver.ResolutionDecision.AlreadyProcessedInRun -> {
+                        unchanged++
+                    }
+
                     is CallIdentityResolver.ResolutionDecision.Match -> {
                         val existing = decision.existing
                         claimedLocalIdsInRun.add(existing.id)
                         if (CallIdentityResolver.hasMutableChanges(existing, row, baseFingerprint)) {
-                            val updatedKey = if (existing.baseFingerprint == baseFingerprint) {
-                                existing.dedupKey
+                            val (newOrdinal, updatedKey) = if (existing.baseFingerprint == baseFingerprint) {
+                                existing.collisionOrdinal to existing.dedupKey
                             } else {
-                                CallIdentityResolver.formatDedupKey(baseFingerprint, existing.collisionOrdinal)
+                                val candidatesForNewFp = callRecordDao.findByBaseFingerprint(baseFingerprint)
+                                val freeOrdinal = CallIdentityResolver.allocateNextAvailableOrdinal(
+                                    sameFingerprintCandidates = candidatesForNewFp,
+                                    excludeEntityId = existing.id,
+                                )
+                                freeOrdinal to CallIdentityResolver.formatDedupKey(baseFingerprint, freeOrdinal)
                             }
                             callRecordDao.update(
                                 existing.copy(
                                     providerCallId = row.providerCallId,
                                     baseFingerprint = baseFingerprint,
                                     dedupKey = updatedKey,
+                                    collisionOrdinal = newOrdinal,
                                     normalizedNumber = row.normalizedNumber,
                                     countryIso = row.countryIso,
                                     callType = row.callType,

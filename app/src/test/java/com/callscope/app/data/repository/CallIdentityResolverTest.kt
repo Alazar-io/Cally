@@ -144,4 +144,35 @@ class CallIdentityResolverTest {
             ),
         )
     }
+
+    @Test
+    fun `returns AlreadyProcessedInRun when provider identity already claimed in same run`() {
+        val row = sampleRow(providerId = 10L)
+        val existing = entityFor(row, localId = 5L)
+
+        val decision = CallIdentityResolver.resolveMatchOrNextOrdinal(
+            row = row,
+            providerIdentityMatch = existing,
+            sameFingerprintCandidates = emptyList(),
+            claimedLocalIdsInRun = setOf(5L),
+        )
+
+        assertTrue(decision is CallIdentityResolver.ResolutionDecision.AlreadyProcessedInRun)
+    }
+
+    @Test
+    fun `allocateNextAvailableOrdinal skips existing ordinals excluding self`() {
+        val row = sampleRow(providerId = 10L)
+        val existing1 = entityFor(row, localId = 1L, ordinal = 1)
+        val existing2 = entityFor(row, localId = 2L, ordinal = 2)
+
+        assertEquals(
+            3,
+            CallIdentityResolver.allocateNextAvailableOrdinal(listOf(existing1, existing2)),
+        )
+        assertEquals(
+            1,
+            CallIdentityResolver.allocateNextAvailableOrdinal(listOf(existing1, existing2), excludeEntityId = 1L),
+        )
+    }
 }

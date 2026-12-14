@@ -4,8 +4,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteException
-import android.os.Build
-import android.os.Bundle
 import android.os.DeadObjectException
 import android.os.RemoteException
 import android.provider.CallLog
@@ -156,32 +154,19 @@ class AndroidCallLogDataSource(
         val selection = if (selectionClauses.isEmpty()) null else selectionClauses.joinToString(" AND ")
         val selectionArgs = if (selectionArgsList.isEmpty()) null else selectionArgsList.toTypedArray()
 
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val queryArgs = Bundle().apply {
-                if (selection != null && selectionArgs != null) {
-                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
-                }
-                putStringArray(
-                    ContentResolver.QUERY_ARG_SORT_COLUMNS,
-                    arrayOf(CallLog.Calls.DATE, CallLog.Calls._ID),
-                )
-                putInt(
-                    ContentResolver.QUERY_ARG_SORT_DIRECTION,
-                    ContentResolver.QUERY_SORT_DIRECTION_DESCENDING,
-                )
-                putInt(ContentResolver.QUERY_ARG_LIMIT, boundedBatchSize)
-            }
-            resolver.query(CallLog.Calls.CONTENT_URI, projection, queryArgs, null)
-        } else {
-            resolver.query(
-                CallLog.Calls.CONTENT_URI,
-                projection,
-                selection,
-                selectionArgs,
-                "${CallLog.Calls.DATE} DESC, ${CallLog.Calls._ID} DESC",
-            )
-        }
+        // CallLogProvider honors CallLog.Calls.LIMIT_PARAM_KEY and explicit SQL sortOrder reliably
+        // across Android 8–15+, whereas Bundle QUERY_ARG_LIMIT / QUERY_ARG_SORT_COLUMNS may be ignored.
+        val limitedUri = CallLog.Calls.CONTENT_URI.buildUpon()
+            .appendQueryParameter(CallLog.Calls.LIMIT_PARAM_KEY, boundedBatchSize.toString())
+            .build()
+
+        return resolver.query(
+            limitedUri,
+            projection,
+            selection,
+            selectionArgs,
+            "${CallLog.Calls.DATE} DESC, ${CallLog.Calls._ID} DESC",
+        )
     }
 
     private fun parseCursorRows(cursor: Cursor, maxRows: Int): List<ProviderCallRow> {

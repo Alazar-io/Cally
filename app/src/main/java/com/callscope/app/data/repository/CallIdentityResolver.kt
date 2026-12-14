@@ -47,35 +47,42 @@ object CallIdentityResolver {
         sameFingerprintCandidates: List<CallRecordEntity>,
         claimedLocalIdsInRun: Set<Long>,
     ): ResolutionDecision {
-        if (providerIdentityMatch != null && providerIdentityMatch.id !in claimedLocalIdsInRun) {
-            return ResolutionDecision.Match(providerIdentityMatch)
+        if (providerIdentityMatch != null) {
+            return if (providerIdentityMatch.id !in claimedLocalIdsInRun) {
+                ResolutionDecision.Match(providerIdentityMatch)
+            } else {
+                // Same provider identity was already processed in this run; skip without inserting duplicate.
+                ResolutionDecision.AlreadyProcessedInRun
+            }
         }
 
         val unclaimedMatch = sameFingerprintCandidates.firstOrNull { candidate ->
             candidate.id !in claimedLocalIdsInRun &&
-                (candidate.providerCallId == null || candidate.providerCallId == row.providerCallId || !sameProviderRowStillActive(candidate, row))
+                (candidate.providerCallId == null || candidate.providerCallId == row.providerCallId)
+        } ?: sameFingerprintCandidates.firstOrNull { candidate ->
+            candidate.id !in claimedLocalIdsInRun
         }
-        // Wait: if two distinct providerCallIds coexist in the same provider snapshot, the first one
-        // claimed its local row during this run (so candidate.id IS in claimedLocalIdsInRun).
-        // Therefore any candidate NOT in claimedLocalIdsInRun is either:
-        //  (a) a previously imported row whose provider _ID was evicted/renumbered, or
-        //  (b) a row from an earlier partial snapshot.
-        // In contrast, if all candidates with this baseFingerprint are already claimed in this run,
-        // we allocate maxOrdinal + 1 so the colliding call is inserted cleanly.
         if (unclaimedMatch != null) {
             return ResolutionDecision.Match(unclaimedMatch)
         }
 
-        val usedOrdinals = sameFingerprintCandidates.map { it.collisionOrdinal }.toSet()
+        val nextOrdinal = allocateNextAvailableOrdinal(sameFingerprintCandidates)
+        return ResolutionDecision.InsertNew(collisionOrdinal = nextOrdinal)
+    }
+
+    fun allocateNextAvailableOrdinal(
+        sameFingerprintCandidates: List<CallRecordEntity>,
+        excludeEntityId: Long? = null,
+    ): Int {
+        val usedOrdinals = sameFingerprintCandidates
+            .filter { excludeEntityId == null || it.id != excludeEntityId }
+            .map { it.collisionOrdinal }
+            .toSet()
         var nextOrdinal = 1
         while (nextOrdinal in usedOrdinals) {
             nextOrdinal++
         }
-        return ResolutionDecision.InsertNew(collisionOrdinal = nextOrdinal)
-    }
-
-    private fun sameProviderRowStillActive(candidate: CallRecordEntity, incoming: ProviderCallRow): Boolean {
-        return candidate.providerCallId != null && candidate.providerCallId == incoming.providerCallId
+        return nextOrdinal
     }
 
     fun hasMutableChanges(existing: CallRecordEntity, incoming: ProviderCallRow, newBaseFingerprint: String): Boolean {
@@ -97,6 +104,7 @@ object CallIdentityResolver {
 
     sealed interface ResolutionDecision {
         data class Match(val existing: CallRecordEntity) : ResolutionDecision
+        data object AlreadyProcessedInRun : ResolutionDecision
         data class InsertNew(val collisionOrdinal: Int) : ResolutionDecision
     }
 }

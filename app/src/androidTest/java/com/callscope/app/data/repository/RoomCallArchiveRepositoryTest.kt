@@ -428,4 +428,59 @@ class RoomCallArchiveRepositoryTest {
         assertEquals(2, second.unchanged)
         assertEquals(2, database.callRecordDao().countAll())
     }
+
+    @Test
+    fun duplicateProviderEmissionAcrossBatches_doesNotThrowConstraintExceptionOrDuplicate() = runTest {
+        val rowA = row(id = 10L, dateMs = 1_700_000_200_000L, number = "+14155550110", duration = 20L)
+        val rowB = row(id = 11L, dateMs = 1_700_000_100_000L, number = "+14155550111", duration = 15L)
+        val overlappingSource = object : ProviderCallLogSource {
+            var calls = 0
+            override suspend fun readBatch(
+                anchor: CallLogPageAnchor?,
+                batchSize: Int,
+                modifiedOrDateSinceMs: Long?,
+            ): ProviderBatchResult {
+                calls++
+                return when (calls) {
+                    1 -> ProviderBatchResult.Success(
+                        rows = listOf(rowA),
+                        nextAnchor = CallLogPageAnchor(rowA.dateEpochMs, rowA.providerCallId),
+                        hasMore = true,
+                    )
+                    2 -> ProviderBatchResult.Success(
+                        // Intentionally re-emit rowA in batch 2 to reproduce the 0.3.0-m2 crash vector
+                        rows = listOf(rowA, rowB),
+                        nextAnchor = null,
+                        hasMore = false,
+                    )
+                    else -> ProviderBatchResult.Success(emptyList(), null, false)
+                }
+            }
+        }
+
+        val repo = RoomCallArchiveRepository(database, overlappingSource, clockEpochMs = { 1_700_001_000_000L })
+        val result = repo.sync(SyncTrigger.FOREGROUND_RESUME, SyncMode.FULL, batchSize = 1) as ImportResult.Success
+
+        assertEquals(2, result.inserted)
+        assertEquals(1, result.unchanged)
+        assertEquals(2, database.callRecordDao().countAll())
+    }
+
+    @Test
+    fun updatingRowIntoExistingFingerprint_reallocatesOrdinalWithoutConstraintCrash() = runTest {
+        val rowA = row(id = 10L, dateMs = 1_700_000_500_000L, number = "+14155550110", duration = 10L)
+        val rowB = row(id = 11L, dateMs = 1_700_000_500_000L, number = "+14155550110", duration = 20L)
+        val source = FakeProviderSource(listOf(rowA, rowB))
+        val repo = RoomCallArchiveRepository(database, source, clockEpochMs = { 1_700_001_000_000L })
+
+        repo.sync(SyncTrigger.MANUAL_FULL, SyncMode.FULL)
+        assertEquals(2, database.callRecordDao().countAll())
+
+        // Now rowA's duration updates from 10s to 20s, matching rowB's baseFingerprint
+        source.rows = listOf(rowA.copy(durationSeconds = 20L), rowB)
+        val second = repo.sync(SyncTrigger.MANUAL_FULL, SyncMode.FULL) as ImportResult.Success
+        assertEquals(1, second.updated)
+        assertEquals(2, database.callRecordDao().countAll())
+        assertEquals(setOf(1, 2), database.callRecordDao().getAllOrdered().map { it.collisionOrdinal }.toSet())
+    }
 }
