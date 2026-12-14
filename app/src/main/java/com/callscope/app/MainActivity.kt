@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onToggleMaskNumbers = viewModel::toggleMaskNumbers,
                     onThemeModeChange = viewModel::setThemeMode,
+                    onSelectAnalyticsPeriod = viewModel::selectAnalyticsPeriod,
                 )
             }
         }

@@ -1,0 +1,397 @@
+package com.callscope.app.domain.analytics
+
+import com.callscope.app.core.util.PhoneNumberMasker
+import com.callscope.app.data.platform.calllog.CallTypeKind
+import com.callscope.app.domain.model.ArchivedCallRecord
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * Pure, deterministic analytics engine operating over archived Room records.
+ * Follows PROJECT_SPEC Section 5:
+ * - Outgoing calls with 0s duration are counted as attempted, NOT completed conversations.
+ * - Missed, rejected, and blocked calls never contribute to completed duration.
+ * - Averages divide by eligible completed calls only (0 when none exist).
+ * - Local calendar grouping uses [zoneId] while preserving original epoch timestamps.
+ */
+object CallAnalyticsEngine {
+
+    private val weekLabelFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+    private val monthLabelFormatter = DateTimeFormatter.ofPattern("MMM yy", Locale.US)
+
+    fun compute(
+        records: List<ArchivedCallRecord>,
+        period: AnalyticsPeriod,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        maskNumbersForTopList: Boolean = true,
+        contactKeySelector: ((ArchivedCallRecord) -> ContactGroupIdentity)? = null,
+    ): CallAnalyticsSnapshot {
+        val windowStartMs = period.days?.let { days ->
+            nowEpochMs - (days * MILLIS_PER_DAY)
+        }
+
+        val currentRecords = if (windowStartMs != null) {
+            records.filter { it.dateEpochMs in windowStartMs..nowEpochMs }
+        } else {
+            records
+        }
+
+        val currentBreakdown = computeBreakdown(currentRecords)
+
+        val comparison = period.days?.let { days ->
+            val currentStart = windowStartMs ?: 0L
+            val previousStart = currentStart - (days * MILLIS_PER_DAY)
+            val previousRecords = records.filter {
+                it.dateEpochMs >= previousStart && it.dateEpochMs < currentStart
+            }
+            val prevBreakdown = computeBreakdown(previousRecords)
+            PeriodComparison(
+                currentCalls = currentBreakdown.totalCalls,
+                previousCalls = prevBreakdown.totalCalls,
+                callCountDeltaPercent = computeDeltaPercent(
+                    current = currentBreakdown.totalCalls.toLong(),
+                    previous = prevBreakdown.totalCalls.toLong(),
+                ),
+                currentDurationSeconds = currentBreakdown.totalDurationSeconds,
+                previousDurationSeconds = prevBreakdown.totalDurationSeconds,
+                durationDeltaPercent = computeDeltaPercent(
+                    current = currentBreakdown.totalDurationSeconds,
+                    previous = prevBreakdown.totalDurationSeconds,
+                ),
+            )
+        }
+
+        val localized = currentRecords.map { record ->
+            val zdt = Instant.ofEpochMilli(record.dateEpochMs).atZone(zoneId)
+            LocalizedRecord(
+                record = record,
+                date = zdt.toLocalDate(),
+                dayOfWeek = zdt.dayOfWeek,
+                hour = zdt.hour,
+                yearMonth = YearMonth.from(zdt),
+            )
+        }
+
+        val weeklyTrends = buildWeeklyTrends(localized, nowEpochMs, zoneId)
+        val monthlyTrends = buildMonthlyTrends(localized, nowEpochMs, zoneId)
+        val weekdayActivity = buildWeekdayActivity(localized)
+        val hourActivity = buildHourActivity(localized)
+
+        val heatmapCounts = mutableMapOf<Pair<DayOfWeek, Int>, Int>()
+        for (item in localized) {
+            val key = item.dayOfWeek to item.hour
+            heatmapCounts[key] = (heatmapCounts[key] ?: 0) + 1
+        }
+        val maxHeatmapCount = heatmapCounts.values.maxOrNull() ?: 0
+
+        val topMetrics = buildTopContacts(
+            records = currentRecords,
+            maskNumbersForTopList = maskNumbersForTopList,
+            contactKeySelector = contactKeySelector,
+        )
+
+        val busiestDay = localized
+            .groupingBy { it.date }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
+
+        val activeMonth = localized
+            .groupingBy { it.yearMonth }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.key
+
+        return CallAnalyticsSnapshot(
+            period = period,
+            breakdown = currentBreakdown,
+            comparison = comparison,
+            weeklyTrends = weeklyTrends,
+            monthlyTrends = monthlyTrends,
+            weekdayActivity = weekdayActivity,
+            hourActivity = hourActivity,
+            heatmapCounts = heatmapCounts,
+            maxHeatmapCount = maxHeatmapCount,
+            topContactsByCount = topMetrics.sortedByDescending { it.callCount }.take(10),
+            topContactsByDuration = topMetrics
+                .filter { it.totalDurationSeconds > 0L }
+                .sortedByDescending { it.totalDurationSeconds }
+                .take(10),
+            busiestDay = busiestDay,
+            activeMonth = activeMonth,
+        )
+    }
+
+    fun isCompletedConversation(record: ArchivedCallRecord): Boolean {
+        if (record.durationSeconds <= 0L) return false
+        return when (record.callType) {
+            CallTypeKind.Incoming,
+            CallTypeKind.Outgoing,
+            CallTypeKind.AnsweredExternally -> true
+            CallTypeKind.Missed,
+            CallTypeKind.Rejected,
+            CallTypeKind.Blocked,
+            CallTypeKind.Voicemail,
+            is CallTypeKind.Unknown -> false
+        }
+    }
+
+    fun computeBreakdown(records: List<ArchivedCallRecord>): CallBreakdown {
+        var incomingCompleted = 0
+        var incomingZero = 0
+        var outgoingCompleted = 0
+        var outgoingAttempted = 0
+        var missed = 0
+        var rejected = 0
+        var blocked = 0
+        var other = 0
+        var completedCalls = 0
+        var totalDuration = 0L
+        var longest = 0L
+
+        for (record in records) {
+            val duration = record.durationSeconds.coerceAtLeast(0L)
+            when (record.callType) {
+                CallTypeKind.Incoming -> {
+                    if (duration > 0L) {
+                        incomingCompleted++
+                        completedCalls++
+                        totalDuration += duration
+                        if (duration > longest) longest = duration
+                    } else {
+                        incomingZero++
+                    }
+                }
+
+                CallTypeKind.Outgoing -> {
+                    if (duration > 0L) {
+                        outgoingCompleted++
+                        completedCalls++
+                        totalDuration += duration
+                        if (duration > longest) longest = duration
+                    } else {
+                        outgoingAttempted++
+                    }
+                }
+
+                CallTypeKind.AnsweredExternally -> {
+                    other++
+                    if (duration > 0L) {
+                        completedCalls++
+                        totalDuration += duration
+                        if (duration > longest) longest = duration
+                    }
+                }
+
+                CallTypeKind.Missed -> missed++
+                CallTypeKind.Rejected -> rejected++
+                CallTypeKind.Blocked -> blocked++
+                CallTypeKind.Voicemail,
+                is CallTypeKind.Unknown -> other++
+            }
+        }
+
+        val averageDuration = if (completedCalls > 0) totalDuration / completedCalls else 0L
+        return CallBreakdown(
+            totalCalls = records.size,
+            completedCalls = completedCalls,
+            incomingCompletedCount = incomingCompleted,
+            incomingZeroDurationCount = incomingZero,
+            outgoingCompletedCount = outgoingCompleted,
+            outgoingAttemptedCount = outgoingAttempted,
+            missedCount = missed,
+            rejectedCount = rejected,
+            blockedCount = blocked,
+            otherCount = other,
+            totalDurationSeconds = totalDuration,
+            averageCompletedDurationSeconds = averageDuration,
+            longestCallSeconds = longest,
+        )
+    }
+
+    private fun buildWeeklyTrends(
+        localized: List<LocalizedRecord>,
+        nowEpochMs: Long,
+        zoneId: ZoneId,
+    ): List<TrendBucket> {
+        val currentWeekStart = Instant.ofEpochMilli(nowEpochMs)
+            .atZone(zoneId)
+            .toLocalDate()
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+        val weekStarts = (7L downTo 0L).map { offset -> currentWeekStart.minusWeeks(offset) }
+        val grouped = localized.groupBy { item ->
+            item.date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        }
+
+        return weekStarts.map { start ->
+            val items = grouped[start].orEmpty()
+            val completed = items.filter { isCompletedConversation(it.record) }
+            TrendBucket(
+                label = weekLabelFormatter.format(start),
+                callCount = items.size,
+                completedCount = completed.size,
+                totalDurationSeconds = completed.sumOf { it.record.durationSeconds },
+            )
+        }
+    }
+
+    private fun buildMonthlyTrends(
+        localized: List<LocalizedRecord>,
+        nowEpochMs: Long,
+        zoneId: ZoneId,
+    ): List<TrendBucket> {
+        val currentMonth = YearMonth.from(Instant.ofEpochMilli(nowEpochMs).atZone(zoneId))
+        val months = (5L downTo 0L).map { offset -> currentMonth.minusMonths(offset) }
+        val grouped = localized.groupBy { it.yearMonth }
+
+        return months.map { month ->
+            val items = grouped[month].orEmpty()
+            val completed = items.filter { isCompletedConversation(it.record) }
+            TrendBucket(
+                label = monthLabelFormatter.format(month),
+                callCount = items.size,
+                completedCount = completed.size,
+                totalDurationSeconds = completed.sumOf { it.record.durationSeconds },
+            )
+        }
+    }
+
+    private fun buildWeekdayActivity(localized: List<LocalizedRecord>): List<WeekdayBucket> {
+        val grouped = localized.groupBy { it.dayOfWeek }
+        return DayOfWeek.entries.map { day ->
+            val items = grouped[day].orEmpty()
+            val duration = items.filter { isCompletedConversation(it.record) }
+                .sumOf { it.record.durationSeconds }
+            WeekdayBucket(
+                dayOfWeek = day,
+                shortLabel = day.name.take(3).lowercase(Locale.US)
+                    .replaceFirstChar { it.titlecase(Locale.US) },
+                callCount = items.size,
+                totalDurationSeconds = duration,
+            )
+        }
+    }
+
+    private fun buildHourActivity(localized: List<LocalizedRecord>): List<HourBucket> {
+        val grouped = localized.groupBy { it.hour }
+        return (0..23).map { hour ->
+            val items = grouped[hour].orEmpty()
+            val duration = items.filter { isCompletedConversation(it.record) }
+                .sumOf { it.record.durationSeconds }
+            HourBucket(
+                hour = hour,
+                callCount = items.size,
+                totalDurationSeconds = duration,
+            )
+        }
+    }
+
+    private fun buildTopContacts(
+        records: List<ArchivedCallRecord>,
+        maskNumbersForTopList: Boolean,
+        contactKeySelector: ((ArchivedCallRecord) -> ContactGroupIdentity)?,
+    ): List<TopContactMetric> {
+        val grouped = records.groupBy { record ->
+            contactKeySelector?.invoke(record) ?: defaultContactIdentity(record, maskNumbersForTopList)
+        }
+
+        return grouped.map { (identity, groupRecords) ->
+            val completed = groupRecords.filter { isCompletedConversation(it) }
+            TopContactMetric(
+                key = identity.key,
+                displayName = identity.displayName,
+                rawNumber = identity.representativeNumber,
+                hasContactName = identity.hasContactName,
+                callCount = groupRecords.size,
+                completedCount = completed.size,
+                totalDurationSeconds = completed.sumOf { it.durationSeconds },
+            )
+        }
+    }
+
+    private fun defaultContactIdentity(
+        record: ArchivedCallRecord,
+        maskNumbersForTopList: Boolean,
+    ): ContactGroupIdentity {
+        val cached = record.cachedName?.trim()?.takeIf { it.isNotEmpty() }
+        val raw = record.rawNumber.trim()
+        val isUnknownPresentation = isWithheldOrUnknown(raw)
+        val normalized = if (isUnknownPresentation) {
+            null
+        } else {
+            record.normalizedNumber?.trim()?.takeIf { it.isNotEmpty() && !isWithheldOrUnknown(it) }
+        }
+        val numberDisplay = if (maskNumbersForTopList) {
+            PhoneNumberMasker.mask(raw)
+        } else {
+            raw.ifBlank { "Unknown / Withheld" }
+        }
+        return when {
+            cached != null -> ContactGroupIdentity(
+                key = "name:${cached.lowercase(Locale.US)}",
+                displayName = cached,
+                representativeNumber = numberDisplay,
+                hasContactName = true,
+            )
+
+            normalized != null -> ContactGroupIdentity(
+                key = "num:$normalized",
+                displayName = numberDisplay,
+                representativeNumber = numberDisplay,
+                hasContactName = false,
+            )
+
+            raw.isNotEmpty() && !isUnknownPresentation -> ContactGroupIdentity(
+                key = "raw:$raw",
+                displayName = numberDisplay,
+                representativeNumber = numberDisplay,
+                hasContactName = false,
+            )
+
+            else -> ContactGroupIdentity(
+                key = "unknown",
+                displayName = "Unknown / Withheld",
+                representativeNumber = "Unknown / Withheld",
+                hasContactName = false,
+            )
+        }
+    }
+
+    private fun isWithheldOrUnknown(value: String): Boolean {
+        val lower = value.lowercase(Locale.US)
+        return value.isEmpty() ||
+            value in setOf("-1", "-2", "-3") ||
+            lower in setOf("unknown", "private", "restricted", "anonymous")
+    }
+
+    private fun computeDeltaPercent(current: Long, previous: Long): Int? {
+        if (previous <= 0L) return null
+        return (((current - previous).toDouble() / previous.toDouble()) * 100.0).roundToInt()
+    }
+
+    private data class LocalizedRecord(
+        val record: ArchivedCallRecord,
+        val date: LocalDate,
+        val dayOfWeek: DayOfWeek,
+        val hour: Int,
+        val yearMonth: YearMonth,
+    )
+
+    private const val MILLIS_PER_DAY = 86_400_000L
+}
+
+data class ContactGroupIdentity(
+    val key: String,
+    val displayName: String,
+    val representativeNumber: String,
+    val hasContactName: Boolean,
+)

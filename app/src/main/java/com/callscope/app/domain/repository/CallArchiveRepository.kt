@@ -11,6 +11,8 @@ interface CallArchiveRepository {
 
     fun observeRecentCalls(limit: Int = DEFAULT_OBSERVE_LIMIT): Flow<List<ArchivedCallRecord>>
 
+    fun observeAllCalls(): Flow<List<ArchivedCallRecord>>
+
     fun observeTotalArchivedCount(): Flow<Int>
 
     fun observeSyncStatus(): Flow<SyncStatusSnapshot?>

@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.permissions.DeviceInstallDiagnostics
 import com.callscope.app.data.sync.SyncScheduler
+import com.callscope.app.domain.analytics.AnalyticsPeriod
+import com.callscope.app.domain.analytics.CallAnalyticsEngine
+import com.callscope.app.domain.analytics.CallAnalyticsSnapshot
 import com.callscope.app.domain.model.ArchivedCallRecord
 import com.callscope.app.domain.model.BackgroundScheduleState
 import com.callscope.app.domain.model.BackgroundSyncScheduleInfo
@@ -17,10 +20,13 @@ import com.callscope.app.domain.model.SyncTrigger
 import com.callscope.app.domain.repository.CallArchiveRepository
 import com.callscope.app.presentation.theme.ThemeMode
 import com.callscope.app.presentation.theme.ThemePreferences
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -32,8 +38,10 @@ data class CallArchiveUiState(
     val activeTrigger: SyncTrigger? = null,
     val maskNumbers: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val selectedPeriod: AnalyticsPeriod = AnalyticsPeriod.THIRTY_DAYS,
     val totalArchivedCount: Int = 0,
     val archivedRecords: List<ArchivedCallRecord> = emptyList(),
+    val analytics: CallAnalyticsSnapshot? = null,
     val syncStatus: SyncStatusSnapshot? = null,
     val backgroundSchedule: BackgroundSyncScheduleInfo = BackgroundSyncScheduleInfo(
         state = BackgroundScheduleState.NOT_SCHEDULED,
@@ -48,13 +56,13 @@ private data class ControlState(
     val isSyncing: Boolean = false,
     val activeTrigger: SyncTrigger? = null,
     val maskNumbers: Boolean = true,
+    val selectedPeriod: AnalyticsPeriod = AnalyticsPeriod.THIRTY_DAYS,
     val lastRunSummary: String? = null,
     val errorMessage: String? = null,
 )
 
 private data class RepoObservedState(
-    val totalCount: Int,
-    val records: List<ArchivedCallRecord>,
+    val allRecords: List<ArchivedCallRecord>,
     val syncStatus: SyncStatusSnapshot?,
 )
 
@@ -64,17 +72,17 @@ class CallArchiveViewModel(
     private val themePreferences: ThemePreferences,
     private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
     private val foregroundCooldownMs: Long = DEFAULT_FOREGROUND_COOLDOWN_MS,
+    computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
 
     private val controlState = MutableStateFlow(ControlState())
     private var lastForegroundSyncAttemptMs: Long = Long.MIN_VALUE
 
     private val repoObservedState = combine(
-        repository.observeTotalArchivedCount(),
-        repository.observeRecentCalls(CallArchiveRepository.DEFAULT_OBSERVE_LIMIT),
+        repository.observeAllCalls(),
         repository.observeSyncStatus(),
-    ) { totalCount, records, syncStatus ->
-        RepoObservedState(totalCount, records, syncStatus)
+    ) { allRecords, syncStatus ->
+        RepoObservedState(allRecords = allRecords, syncStatus = syncStatus)
     }
 
     val uiState: StateFlow<CallArchiveUiState> = combine(
@@ -84,6 +92,16 @@ class CallArchiveViewModel(
         themePreferences.themeMode,
     ) { control, observed, scheduleInfo, themeMode ->
         val dbInProgress = observed.syncStatus?.lastImportStatus == ImportStatus.IN_PROGRESS
+        val analytics = if (observed.allRecords.isNotEmpty()) {
+            CallAnalyticsEngine.compute(
+                records = observed.allRecords,
+                period = control.selectedPeriod,
+                nowEpochMs = clockEpochMs(),
+                maskNumbersForTopList = control.maskNumbers,
+            )
+        } else {
+            null
+        }
         CallArchiveUiState(
             permissionState = control.permissionState,
             diagnostics = control.diagnostics,
@@ -91,18 +109,22 @@ class CallArchiveViewModel(
             activeTrigger = control.activeTrigger ?: observed.syncStatus?.takeIf { dbInProgress }?.lastSyncTrigger,
             maskNumbers = control.maskNumbers,
             themeMode = themeMode,
-            totalArchivedCount = observed.totalCount,
-            archivedRecords = observed.records,
+            selectedPeriod = control.selectedPeriod,
+            totalArchivedCount = observed.allRecords.size,
+            archivedRecords = observed.allRecords,
+            analytics = analytics,
             syncStatus = observed.syncStatus,
             backgroundSchedule = scheduleInfo,
             lastRunSummary = control.lastRunSummary,
             errorMessage = control.errorMessage,
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = CallArchiveUiState(),
-    )
+    }
+        .flowOn(computationDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = CallArchiveUiState(),
+        )
 
     fun updateEnvironmentAndPermission(
         permissionState: CallLogPermissionState,
@@ -142,6 +164,10 @@ class CallArchiveViewModel(
 
     fun setThemeMode(mode: ThemeMode) {
         themePreferences.setThemeMode(mode)
+    }
+
+    fun selectAnalyticsPeriod(period: AnalyticsPeriod) {
+        controlState.update { it.copy(selectedPeriod = period) }
     }
 
     fun syncNow() {

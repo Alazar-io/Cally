@@ -47,6 +47,12 @@ class RoomCallArchiveRepository(
         }
     }
 
+    override fun observeAllCalls(): Flow<List<ArchivedCallRecord>> {
+        return callRecordDao.observeAll().map { entities ->
+            entities.map { it.toDomain() }
+        }
+    }
+
     override fun observeTotalArchivedCount(): Flow<Int> = callRecordDao.observeTotalCount()
 
     override fun observeSyncStatus(): Flow<SyncStatusSnapshot?> {

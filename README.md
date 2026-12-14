@@ -76,7 +76,7 @@ Do not proceed to the next milestone without review and approval.
 
 ## Current status
 
-**Milestone 3 — Design system and main screens — implemented and verified (`0.4.0-m3`).**
+**Milestone 4 — Analytics engine and visualizations — implemented and verified (`0.5.0-m4`).**
 
 - Room `2.8.5` (`CallScopeDatabase` **v2**, with explicit `MIGRATION_1_2` and exported schemas `1.json` & `2.json` in `app/schemas/`) tracks sync trigger, status, retry counts, watermarks, and archived call records locally.
 - Single-flight coalescing synchronization (`Mutex` + follow-up pass for mid-sync calls), 5-minute overlap incremental queries (`LAST_MODIFIED >= sinceMs OR DATE >= sinceMs`), foreground `ON_RESUME` refresh (30s cooldown), supplementary debounced `ContentObserver`, and deferred 6-hour battery-aware WorkManager `PeriodicWorkRequest` (`work-runtime-ktx:2.12.0`) with exponential backoff.

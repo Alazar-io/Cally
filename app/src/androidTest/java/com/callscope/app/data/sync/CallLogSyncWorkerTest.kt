@@ -31,6 +31,7 @@ class CallLogSyncWorkerTest {
         var lastMode: SyncMode? = null
 
         override fun observeRecentCalls(limit: Int): Flow<List<ArchivedCallRecord>> = emptyFlow()
+        override fun observeAllCalls(): Flow<List<ArchivedCallRecord>> = emptyFlow()
         override fun observeTotalArchivedCount(): Flow<Int> = emptyFlow()
         override fun observeSyncStatus(): Flow<SyncStatusSnapshot?> = emptyFlow()
 

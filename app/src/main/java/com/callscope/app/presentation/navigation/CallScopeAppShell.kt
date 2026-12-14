@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import com.callscope.app.R
 import com.callscope.app.core.permissions.CallLogPermissionState
+import com.callscope.app.domain.analytics.AnalyticsPeriod
 import com.callscope.app.presentation.contacts.ContactsScreen
 import com.callscope.app.presentation.history.HistoryScreen
 import com.callscope.app.presentation.insights.InsightsScreen
@@ -56,6 +57,7 @@ fun CallScopeAppShell(
     onFullRescan: () -> Unit,
     onToggleMaskNumbers: (Boolean) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onSelectAnalyticsPeriod: (AnalyticsPeriod) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
@@ -147,6 +149,7 @@ fun CallScopeAppShell(
 
                 MainTab.OVERVIEW.name -> OverviewScreen(
                     uiState = uiState,
+                    onSelectPeriod = onSelectAnalyticsPeriod,
                     onRequestPermission = onRequestPermission,
                     onOpenAppSettings = onOpenAppSettings,
                     onSyncNow = onSyncNow,
@@ -162,7 +165,10 @@ fun CallScopeAppShell(
 
                 MainTab.CONTACTS.name -> ContactsScreen(uiState = uiState)
 
-                MainTab.INSIGHTS.name -> InsightsScreen(uiState = uiState)
+                MainTab.INSIGHTS.name -> InsightsScreen(
+                    uiState = uiState,
+                    onSelectPeriod = onSelectAnalyticsPeriod,
+                )
             }
         }
     }

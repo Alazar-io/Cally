@@ -2,6 +2,8 @@ package com.callscope.app.presentation.m1
 
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.permissions.DeviceInstallDiagnostics
+import com.callscope.app.data.platform.calllog.CallTypeKind
+import com.callscope.app.data.platform.calllog.OriginClassification
 import com.callscope.app.data.sync.SyncScheduler
 import com.callscope.app.domain.model.ArchivedCallRecord
 import com.callscope.app.domain.model.BackgroundScheduleState
@@ -98,6 +100,7 @@ class CallArchiveViewModelTest {
         )
 
         override fun observeRecentCalls(limit: Int): Flow<List<ArchivedCallRecord>> = recordsFlow
+        override fun observeAllCalls(): Flow<List<ArchivedCallRecord>> = recordsFlow
         override fun observeTotalArchivedCount(): Flow<Int> = countFlow
         override fun observeSyncStatus(): Flow<SyncStatusSnapshot?> = syncStatusFlow
 
@@ -110,6 +113,27 @@ class CallArchiveViewModelTest {
             if (nextResult is ImportResult.Success) {
                 val success = nextResult as ImportResult.Success
                 countFlow.value = success.totalArchived
+                recordsFlow.value = (1..success.totalArchived).map { idx ->
+                    ArchivedCallRecord(
+                        id = idx.toLong(),
+                        providerCallId = idx.toLong(),
+                        dateEpochMs = 1_000L + idx,
+                        rawNumber = "+1415555010$idx",
+                        normalizedNumber = "+1415555010$idx",
+                        countryIso = "US",
+                        callType = CallTypeKind.Outgoing,
+                        durationSeconds = 30L,
+                        cachedName = "Contact $idx",
+                        phoneAccountId = "0",
+                        phoneAccountComponentName = "com.android.phone/TelephonyConnectionService",
+                        featuresMask = 0,
+                        featureFlags = emptyList(),
+                        originClassification = OriginClassification.CELLULAR_CANDIDATE,
+                        isRead = true,
+                        firstSeenEpochMs = 1_000L,
+                        lastSyncedEpochMs = 2_000L,
+                    )
+                }
                 syncStatusFlow.value = SyncStatusSnapshot(
                     lastImportStartedEpochMs = 1_000L,
                     lastSuccessfulSyncEpochMs = 2_000L,
@@ -140,6 +164,7 @@ class CallArchiveViewModelTest {
             themePreferences = FakeThemePreferences(),
             clockEpochMs = { nowMs },
             foregroundCooldownMs = 30_000L,
+            computationDispatcher = testDispatcher,
         )
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
@@ -166,7 +191,7 @@ class CallArchiveViewModelTest {
         val repo = FakeCallArchiveRepository()
         val scheduler = FakeSyncScheduler()
         var nowMs = 100_000L
-        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences(), { nowMs }, 30_000L)
+        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences(), { nowMs }, 30_000L, testDispatcher)
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
@@ -197,7 +222,7 @@ class CallArchiveViewModelTest {
     fun `manual sync, full rescan, content observer, theme mode, and mask toggle work cleanly`() = runTest {
         val repo = FakeCallArchiveRepository()
         val scheduler = FakeSyncScheduler()
-        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences(), { 100_000L }, 30_000L)
+        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences(), { 100_000L }, 30_000L, testDispatcher)
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
@@ -237,7 +262,7 @@ class CallArchiveViewModelTest {
     fun `manual sync when permission missing surfaces safe message without calling repository`() = runTest {
         val repo = FakeCallArchiveRepository()
         val scheduler = FakeSyncScheduler()
-        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences())
+        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences(), computationDispatcher = testDispatcher)
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.NOT_REQUESTED, diagnostics)

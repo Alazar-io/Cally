@@ -14,6 +14,9 @@ interface CallRecordDao {
     @Query("SELECT * FROM call_records ORDER BY date_epoch_ms DESC, id DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<CallRecordEntity>>
 
+    @Query("SELECT * FROM call_records ORDER BY date_epoch_ms DESC, id DESC")
+    fun observeAll(): Flow<List<CallRecordEntity>>
+
     @Query("SELECT COUNT(*) FROM call_records")
     fun observeTotalCount(): Flow<Int>
 
