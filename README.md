@@ -76,10 +76,12 @@ Do not proceed to the next milestone without review and approval.
 
 ## Current status
 
-**Milestone 0 — Technical foundation and feasibility proof — host build & unit tests complete; awaiting physical-device verification.**
+**Milestone 0 — Technical foundation and feasibility proof — verified on host and physical Samsung device (awaiting Milestone 1 approval).**
 
-- Debug APK builds cleanly (`compileSdk 36`, `targetSdk 36`, `minSdk 26`, AGP `9.1.0`, Gradle `9.3.1`).
-- 13 JVM unit tests pass across masking, duration formatting, call-type/origin inspection, and ViewModel state transitions.
-- Physical Samsung device testing is still required to verify `READ_CALL_LOG` permission granting, returned `CallLog.Calls` columns, SIM/account metadata, and VoIP presence.
+- Debug APK builds cleanly (`compileSdk 36`, `targetSdk 36`, `minSdk 26`, AGP `9.1.0`, Gradle `9.3.1`) and 13 JVM unit tests pass.
+- Physical-device verification completed on **Samsung SM-A155F** (`Android 15` / `API 35` / `One UI 7`) via `adb install`:
+  - `READ_CALL_LOG` automatically received `RESTRICTION_INSTALLER_EXEMPT` via the ADB install route and was granted through the runtime permission prompt.
+  - Bounded `CallLog.Calls.CONTENT_URI` query (`25` rows) succeeded with `com.android.phone/com.android.services.telephony.TelephonyConnectionService`, `PHONE_ACCOUNT_ID` length `1`, and `FEATURES` (`VoLTE`).
+  - Manual on-device APK sideloading (e.g., via Samsung My Files without ADB) has not yet been tested.
 
 See `DEVELOPMENT_PLAN.md` and `MILESTONE_0_TASK.md`.
