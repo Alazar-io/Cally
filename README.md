@@ -76,11 +76,10 @@ Do not proceed to the next milestone without review and approval.
 
 ## Current status
 
-**Milestone 6 — Dual-SIM identification and local backup/restore — implemented and verified (`0.7.0-m6`).**
+**Milestone 7 — Compatibility, polish, and APK release — completed (`1.0.0`, `versionCode = 8`).**
 
-- Room `2.8.5` (`CallScopeDatabase` **v3**, with explicit `MIGRATION_1_2`, `MIGRATION_2_3`, and exported schemas `1.json`–`3.json` in `app/schemas/`) stores `call_records`, `sync_metadata`, `contacts`, and `phone_number_mappings`.
-- Dual-SIM resolution (`SimMetadataResolver`) displays SIM labels only when backed by verified OS metadata (`READ_PHONE_STATE` optional opt-in) or distinct cellular slot pairs (`0`/`1`, `1`/`2`), adds SIM filters on `History` and breakdown on `Overview`, and preserves records missing SIM metadata.
-- User-initiated versioned local JSON backup & restore (`BackupCodec` v1 + SHA-256 checksum validation) via Android Storage Access Framework (`CreateDocument` / `OpenDocument`), with sensitive-data warnings and transactional Merge (duplicate-safe) or confirmed Replace modes.
-- **35 JVM unit tests** and **18 Android instrumented tests on Samsung `SM-A155F` (Android 15)** pass with `0` failures and `0` skipped.
+- Room `2.8.5` (`CallScopeDatabase` **v3**, with `MIGRATION_1_2`, `MIGRATION_2_3`, exported schemas `1.json`–`3.json`, zero-cloud `dataExtractionRules`, and `allowBackup="false"`) stores `call_records`, `sync_metadata`, `contacts`, and `phone_number_mappings`.
+- Adaptive launcher icon, screen-reader `semantics` labels on all custom Compose `Canvas` charts, horizontally scrollable chip strips for large text-scaling compatibility, R8 minification & resource shrinking enabled on `release` (`app-release-unsigned.apk`), and full tester/install documentation in [`INSTALL.md`](INSTALL.md).
+- Latest verified test suite: **35 JVM unit tests** (`0` failures, `0` skipped) and **18 Android instrumented tests on Samsung `SM-A155F` (Android 15)** (`0` failures, `0` skipped).
 
 See `DEVELOPMENT_PLAN.md`, `ARCHITECTURE.md`, and `DECISIONS.md`.

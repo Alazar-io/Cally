@@ -24,6 +24,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,8 +53,18 @@ fun CallBreakdownBar(
         Triple("Rejected/Blocked", breakdown.rejectedCount + breakdown.blockedCount, semanticColors.rejected),
     ).filter { it.second > 0 }
 
+    val summaryDescription = if (segments.isEmpty()) {
+        "No calls recorded for breakdown."
+    } else {
+        segments.joinToString(separator = ", ") { (label, count, _) -> "$label: $count" }
+    }
+
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Call type breakdown: $summaryDescription"
+            },
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
     ) {
         val trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -125,9 +137,14 @@ fun TrendBarChart(
     if (buckets.isEmpty()) return
     val maxCount = buckets.maxOf { it.callCount }.coerceAtLeast(1)
     val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    val trendSummary = buckets.joinToString(separator = ", ") { "${it.label}: ${it.callCount}" }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Call volume trend: $trendSummary"
+            },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Canvas(
@@ -196,9 +213,14 @@ fun WeekdayBarChart(
     if (weekdays.isEmpty()) return
     val maxCount = weekdays.maxOf { it.callCount }.coerceAtLeast(1)
     val barColor = MaterialTheme.colorScheme.tertiary
+    val weekdaySummary = weekdays.joinToString(separator = ", ") { "${it.shortLabel}: ${it.callCount}" }
 
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {
+                contentDescription = "Calls by weekday: $weekdaySummary"
+            },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         weekdays.forEach { bucket ->
@@ -250,8 +272,17 @@ fun HourlyActivityChart(
     val barColor = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
 
+    val peakHour = hours.maxByOrNull { it.callCount }
+    val hourSummary = if (peakHour != null && peakHour.callCount > 0) {
+        "24-hour call distribution, peak hour ${"%02d".format(peakHour.hour)}:00 with ${peakHour.callCount} calls"
+    } else {
+        "24-hour call distribution with no calls"
+    }
+
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = hourSummary },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Canvas(
@@ -305,8 +336,14 @@ fun WeekdayHourHeatmap(
     val emptyColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
     val safeMax = maxCount.coerceAtLeast(1)
 
+    val totalHeatmapCalls = heatmapCounts.values.sum()
+
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                contentDescription = "Weekday by hour activity heatmap across $totalHeatmapCalls calls, busiest slot has $maxCount calls"
+            },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         DayOfWeek.entries.forEach { day ->
