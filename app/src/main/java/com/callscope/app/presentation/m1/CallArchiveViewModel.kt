@@ -5,9 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.permissions.DeviceInstallDiagnostics
+import com.callscope.app.data.sync.SyncScheduler
 import com.callscope.app.domain.model.ArchivedCallRecord
+import com.callscope.app.domain.model.BackgroundSyncScheduleInfo
+import com.callscope.app.domain.model.BackgroundScheduleState
 import com.callscope.app.domain.model.ImportResult
+import com.callscope.app.domain.model.SyncMode
 import com.callscope.app.domain.model.SyncStatusSnapshot
+import com.callscope.app.domain.model.SyncTrigger
 import com.callscope.app.domain.repository.CallArchiveRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,11 +25,15 @@ import kotlinx.coroutines.launch
 data class CallArchiveUiState(
     val permissionState: CallLogPermissionState = CallLogPermissionState.NOT_REQUESTED,
     val diagnostics: DeviceInstallDiagnostics? = null,
-    val isImporting: Boolean = false,
+    val isSyncing: Boolean = false,
+    val activeTrigger: SyncTrigger? = null,
     val maskNumbers: Boolean = true,
     val totalArchivedCount: Int = 0,
     val archivedRecords: List<ArchivedCallRecord> = emptyList(),
     val syncStatus: SyncStatusSnapshot? = null,
+    val backgroundSchedule: BackgroundSyncScheduleInfo = BackgroundSyncScheduleInfo(
+        state = BackgroundScheduleState.NOT_SCHEDULED,
+    ),
     val lastRunSummary: String? = null,
     val errorMessage: String? = null,
 )
@@ -32,7 +41,8 @@ data class CallArchiveUiState(
 private data class ControlState(
     val permissionState: CallLogPermissionState = CallLogPermissionState.NOT_REQUESTED,
     val diagnostics: DeviceInstallDiagnostics? = null,
-    val isImporting: Boolean = false,
+    val isSyncing: Boolean = false,
+    val activeTrigger: SyncTrigger? = null,
     val maskNumbers: Boolean = true,
     val lastRunSummary: String? = null,
     val errorMessage: String? = null,
@@ -40,25 +50,32 @@ private data class ControlState(
 
 class CallArchiveViewModel(
     private val repository: CallArchiveRepository,
+    private val syncScheduler: SyncScheduler,
+    private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
+    private val foregroundCooldownMs: Long = DEFAULT_FOREGROUND_COOLDOWN_MS,
 ) : ViewModel() {
 
     private val controlState = MutableStateFlow(ControlState())
-    private var autoImportTriggered = false
+    private var lastForegroundSyncAttemptMs: Long = Long.MIN_VALUE
 
     val uiState: StateFlow<CallArchiveUiState> = combine(
         controlState,
         repository.observeTotalArchivedCount(),
         repository.observeRecentCalls(CallArchiveRepository.DEFAULT_OBSERVE_LIMIT),
         repository.observeSyncStatus(),
-    ) { control, totalCount, records, syncStatus ->
+        syncScheduler.observeBackgroundScheduleInfo(),
+    ) { control, totalCount, records, syncStatus, scheduleInfo ->
+        val dbInProgress = syncStatus?.lastImportStatus == com.callscope.app.domain.model.ImportStatus.IN_PROGRESS
         CallArchiveUiState(
             permissionState = control.permissionState,
             diagnostics = control.diagnostics,
-            isImporting = control.isImporting,
+            isSyncing = control.isSyncing || dbInProgress,
+            activeTrigger = control.activeTrigger ?: syncStatus?.takeIf { dbInProgress }?.lastSyncTrigger,
             maskNumbers = control.maskNumbers,
             totalArchivedCount = totalCount,
             archivedRecords = records,
             syncStatus = syncStatus,
+            backgroundSchedule = scheduleInfo,
             lastRunSummary = control.lastRunSummary,
             errorMessage = control.errorMessage,
         )
@@ -80,13 +97,23 @@ class CallArchiveViewModel(
                 errorMessage = if (permissionState != CallLogPermissionState.GRANTED) null else it.errorMessage,
             )
         }
-        if (permissionState == CallLogPermissionState.GRANTED &&
-            (previous != CallLogPermissionState.GRANTED || !autoImportTriggered)
-        ) {
-            autoImportTriggered = true
-            if (uiState.value.totalArchivedCount == 0 && uiState.value.syncStatus?.lastSuccessfulSyncEpochMs == null) {
-                importCallHistory()
+
+        if (permissionState == CallLogPermissionState.GRANTED) {
+            syncScheduler.ensurePeriodicSyncScheduled()
+            val now = clockEpochMs()
+            val transitionedToGranted = previous != CallLogPermissionState.GRANTED
+            val cooldownElapsed = lastForegroundSyncAttemptMs == Long.MIN_VALUE ||
+                (now - lastForegroundSyncAttemptMs) >= foregroundCooldownMs
+            if (transitionedToGranted || cooldownElapsed) {
+                lastForegroundSyncAttemptMs = now
+                launchSync(
+                    trigger = SyncTrigger.FOREGROUND_RESUME,
+                    mode = SyncMode.INCREMENTAL,
+                )
             }
+        } else {
+            lastForegroundSyncAttemptMs = Long.MIN_VALUE
+            syncScheduler.cancelPeriodicSync()
         }
     }
 
@@ -94,35 +121,72 @@ class CallArchiveViewModel(
         controlState.update { it.copy(maskNumbers = masked) }
     }
 
-    fun importCallHistory() {
-        if (controlState.value.isImporting) return
+    fun syncNow() {
+        launchSync(trigger = SyncTrigger.MANUAL_INCREMENTAL, mode = SyncMode.INCREMENTAL)
+    }
+
+    fun fullRescan() {
+        launchSync(trigger = SyncTrigger.MANUAL_FULL, mode = SyncMode.FULL)
+    }
+
+    fun onCallLogChangedInForeground() {
+        if (controlState.value.permissionState != CallLogPermissionState.GRANTED) return
+        launchSync(trigger = SyncTrigger.CONTENT_OBSERVER, mode = SyncMode.INCREMENTAL)
+    }
+
+    private fun launchSync(trigger: SyncTrigger, mode: SyncMode) {
         if (controlState.value.permissionState != CallLogPermissionState.GRANTED) {
-            controlState.update {
-                it.copy(errorMessage = "READ_CALL_LOG permission is required to import new records.")
+            if (trigger == SyncTrigger.MANUAL_INCREMENTAL || trigger == SyncTrigger.MANUAL_FULL) {
+                controlState.update {
+                    it.copy(errorMessage = "READ_CALL_LOG permission is required to synchronize new records.")
+                }
             }
             return
         }
 
         viewModelScope.launch {
-            controlState.update { it.copy(isImporting = true, errorMessage = null) }
-            when (val result = repository.importAllAvailable()) {
+            if (!controlState.value.isSyncing) {
+                controlState.update {
+                    it.copy(
+                        isSyncing = true,
+                        activeTrigger = trigger,
+                        errorMessage = null,
+                    )
+                }
+            }
+
+            when (val result = repository.sync(trigger = trigger, mode = mode)) {
                 is ImportResult.Success -> {
-                    val summary = "Processed ${result.totalProcessed} in ${result.batchesProcessed} batch(es): " +
-                        "${result.inserted} inserted, ${result.updated} updated, ${result.unchanged} unchanged."
+                    val modeTag = if (result.modeUsed == SyncMode.FULL) "full" else "incremental"
+                    val summary = "${trigger.label} ($modeTag): ${result.totalProcessed} processed in ${result.batchesProcessed} batch(es) " +
+                        "(${result.inserted} inserted, ${result.updated} updated, ${result.unchanged} unchanged)."
                     controlState.update {
                         it.copy(
-                            isImporting = false,
+                            isSyncing = false,
+                            activeTrigger = null,
                             lastRunSummary = summary,
                             errorMessage = null,
                         )
                     }
                 }
 
+                ImportResult.AlreadyInProgress -> {
+                    // Coalesced by CallArchiveRepository; clear local flag so UI relies on syncStatus flow.
+                    controlState.update {
+                        it.copy(
+                            isSyncing = false,
+                            activeTrigger = null,
+                        )
+                    }
+                }
+
                 ImportResult.PermissionMissing -> {
+                    syncScheduler.cancelPeriodicSync()
                     controlState.update {
                         it.copy(
                             permissionState = CallLogPermissionState.DENIED_CAN_RETRY,
-                            isImporting = false,
+                            isSyncing = false,
+                            activeTrigger = null,
                             errorMessage = "READ_CALL_LOG permission is not currently granted.",
                         )
                     }
@@ -131,7 +195,8 @@ class CallArchiveViewModel(
                 is ImportResult.Error -> {
                     controlState.update {
                         it.copy(
-                            isImporting = false,
+                            isSyncing = false,
+                            activeTrigger = null,
                             errorMessage = result.message,
                         )
                     }
@@ -142,13 +207,21 @@ class CallArchiveViewModel(
 
     class Factory(
         private val repository: CallArchiveRepository,
+        private val syncScheduler: SyncScheduler,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             require(modelClass.isAssignableFrom(CallArchiveViewModel::class.java)) {
                 "Unsupported ViewModel class: ${modelClass.name}"
             }
-            return CallArchiveViewModel(repository) as T
+            return CallArchiveViewModel(
+                repository = repository,
+                syncScheduler = syncScheduler,
+            ) as T
         }
+    }
+
+    companion object {
+        const val DEFAULT_FOREGROUND_COOLDOWN_MS = 30_000L
     }
 }

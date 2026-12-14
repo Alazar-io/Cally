@@ -4,5 +4,6 @@ interface ProviderCallLogSource {
     suspend fun readBatch(
         anchor: CallLogPageAnchor?,
         batchSize: Int,
+        modifiedOrDateSinceMs: Long? = null,
     ): ProviderBatchResult
 }

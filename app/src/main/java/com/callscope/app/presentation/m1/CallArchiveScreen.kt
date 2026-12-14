@@ -37,6 +37,7 @@ import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.core.util.PhoneNumberMasker
 import com.callscope.app.data.platform.calllog.CallClassificationInspector
 import com.callscope.app.domain.model.ArchivedCallRecord
+import com.callscope.app.domain.model.ImportStatus
 import com.callscope.app.domain.model.SyncStatusSnapshot
 import java.time.Instant
 import java.time.ZoneId
@@ -48,7 +49,8 @@ fun CallArchiveScreen(
     uiState: CallArchiveUiState,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onImportNow: () -> Unit,
+    onSyncNow: () -> Unit,
+    onFullRescan: () -> Unit,
     onToggleMaskNumbers: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -69,7 +71,7 @@ fun CallArchiveScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Milestone 1 — Local Room Archive",
+                            text = "Milestone 2 — Automatic Sync & Local Archive",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -78,10 +80,10 @@ fun CallArchiveScreen(
                 actions = {
                     if (uiState.permissionState == CallLogPermissionState.GRANTED) {
                         TextButton(
-                            onClick = onImportNow,
-                            enabled = !uiState.isImporting,
+                            onClick = onSyncNow,
+                            enabled = !uiState.isSyncing,
                         ) {
-                            Text("Import")
+                            Text("Sync")
                         }
                     }
                 },
@@ -107,14 +109,15 @@ fun CallArchiveScreen(
                 ArchiveStatusCard(
                     uiState = uiState,
                     formatter = dateFormatter,
-                    onImportNow = onImportNow,
+                    onSyncNow = onSyncNow,
+                    onFullRescan = onFullRescan,
                     onToggleMaskNumbers = onToggleMaskNumbers,
                 )
             }
 
             uiState.errorMessage?.let { message ->
                 item(key = "error_card") {
-                    ErrorCard(message = message, onRetry = onImportNow)
+                    ErrorCard(message = message, onRetry = onSyncNow)
                 }
             }
 
@@ -128,7 +131,7 @@ fun CallArchiveScreen(
                 item(key = "empty_archive") {
                     EmptyArchiveCard(
                         permissionGranted = uiState.permissionState == CallLogPermissionState.GRANTED,
-                        onImportNow = onImportNow,
+                        onSyncNow = onSyncNow,
                     )
                 }
             } else {
@@ -164,7 +167,7 @@ private fun PermissionStatusCard(
     val (statusLabel, description, isWarning) = when (permissionState) {
         CallLogPermissionState.GRANTED -> Triple(
             "Granted",
-            "READ_CALL_LOG is active. CallScope imports call history into its private local Room database.",
+            "READ_CALL_LOG is active. Foreground refresh and deferred WorkManager synchronization keep your local Room archive updated.",
             false,
         )
 
@@ -176,13 +179,13 @@ private fun PermissionStatusCard(
 
         CallLogPermissionState.DENIED_CAN_RETRY -> Triple(
             "Denied",
-            "READ_CALL_LOG was denied. New calls cannot be imported, though previously archived local records remain preserved.",
+            "READ_CALL_LOG was denied. Background sync is paused and new calls cannot be imported, while previously archived records remain preserved.",
             true,
         )
 
         CallLogPermissionState.PERMANENTLY_DENIED_OR_BLOCKED -> Triple(
             "Blocked / Permanently Denied",
-            "Permission prompt is unavailable. Open App Settings to grant READ_CALL_LOG, or verify installer allowlisting.",
+            "Permission prompt is unavailable. Background sync is paused. Open App Settings to restore READ_CALL_LOG, or verify installer allowlisting.",
             true,
         )
     }
@@ -261,7 +264,8 @@ private fun PermissionStatusCard(
 private fun ArchiveStatusCard(
     uiState: CallArchiveUiState,
     formatter: DateTimeFormatter,
-    onImportNow: () -> Unit,
+    onSyncNow: () -> Unit,
+    onFullRescan: () -> Unit,
     onToggleMaskNumbers: (Boolean) -> Unit,
 ) {
     val syncStatus: SyncStatusSnapshot? = uiState.syncStatus
@@ -270,10 +274,10 @@ private fun ArchiveStatusCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                text = "Local Archive Status",
+                text = "Synchronization & Local Archive",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -282,10 +286,22 @@ private fun ArchiveStatusCard(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
             )
+            val statusText = when {
+                uiState.isSyncing -> "Syncing (${uiState.activeTrigger?.label ?: "Active"})…"
+                syncStatus != null -> formatStatus(syncStatus.lastImportStatus, syncStatus.lastSyncTrigger?.label)
+                else -> "Never synced"
+            }
             Text(
-                text = "Last import status: ${syncStatus?.lastImportStatus?.name ?: "NEVER_RUN"}",
+                text = "Sync status: $statusText",
                 style = MaterialTheme.typography.bodySmall,
             )
+            syncStatus?.lastImportStartedEpochMs?.let { attemptAt ->
+                Text(
+                    text = "Last attempt: ${formatTimestamp(attemptAt, formatter)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             syncStatus?.lastSuccessfulSyncEpochMs?.let { syncedAt ->
                 Text(
                     text = "Last successful sync: ${formatTimestamp(syncedAt, formatter)}",
@@ -293,8 +309,15 @@ private fun ArchiveStatusCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (syncStatus != null && syncStatus.consecutiveFailureCount > 0) {
+                Text(
+                    text = "Consecutive failures: ${syncStatus.consecutiveFailureCount}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
             val runSummary = uiState.lastRunSummary ?: syncStatus?.let {
-                "Last run: ${it.lastInsertedCount} inserted, ${it.lastUpdatedCount} updated, ${it.lastUnchangedCount} unchanged (${it.lastImportBatchCount} batch(es))"
+                "Counts: ${it.lastInsertedCount} inserted, ${it.lastUpdatedCount} updated, ${it.lastUnchangedCount} unchanged (${it.lastImportBatchCount} batch(es))"
             }
             runSummary?.let { summary ->
                 Text(
@@ -303,19 +326,47 @@ private fun ArchiveStatusCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (uiState.isImporting) {
+            Text(
+                text = "Background schedule: ${uiState.backgroundSchedule.state.label}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            uiState.backgroundSchedule.nextScheduleTimeMs?.let { nextMs ->
+                Text(
+                    text = "Next background window: ${formatTimestamp(nextMs, formatter)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(
+                text = "Note: Android Doze and manufacturer battery policies can defer background sync.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            if (uiState.isSyncing) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
+
+            Spacer(modifier = Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button(
-                    onClick = onImportNow,
-                    enabled = !uiState.isImporting && uiState.permissionState == CallLogPermissionState.GRANTED,
-                ) {
-                    Text(if (uiState.totalArchivedCount == 0) "Import Call History" else "Re-import (Sync)")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onSyncNow,
+                        enabled = !uiState.isSyncing && uiState.permissionState == CallLogPermissionState.GRANTED,
+                    ) {
+                        Text("Sync Now")
+                    }
+                    OutlinedButton(
+                        onClick = onFullRescan,
+                        enabled = !uiState.isSyncing && uiState.permissionState == CallLogPermissionState.GRANTED,
+                    ) {
+                        Text("Full Scan")
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -446,7 +497,7 @@ private fun ArchivedCallRecordCard(
 @Composable
 private fun EmptyArchiveCard(
     permissionGranted: Boolean,
-    onImportNow: () -> Unit,
+    onSyncNow: () -> Unit,
 ) {
     Card {
         Column(
@@ -462,15 +513,15 @@ private fun EmptyArchiveCard(
             )
             Text(
                 text = if (permissionGranted) {
-                    "Tap Import Call History to copy available records into Room."
+                    "Tap Sync Now to copy available call records into Room."
                 } else {
                     "Grant READ_CALL_LOG permission above to import existing call records."
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
             if (permissionGranted) {
-                OutlinedButton(onClick = onImportNow) {
-                    Text("Import Call History")
+                OutlinedButton(onClick = onSyncNow) {
+                    Text("Sync Now")
                 }
             }
         }
@@ -494,7 +545,7 @@ private fun ErrorCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Import error",
+                text = "Synchronization issue",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onErrorContainer,
@@ -505,10 +556,22 @@ private fun ErrorCard(
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
             OutlinedButton(onClick = onRetry) {
-                Text("Retry")
+                Text("Retry Sync")
             }
         }
     }
+}
+
+private fun formatStatus(status: ImportStatus, triggerLabel: String?): String {
+    val base = when (status) {
+        ImportStatus.IDLE -> "Idle"
+        ImportStatus.IN_PROGRESS -> "In progress"
+        ImportStatus.SUCCESS -> "Succeeded"
+        ImportStatus.RETRY_SCHEDULED -> "Retry scheduled (backoff)"
+        ImportStatus.PERMISSION_MISSING -> "Permission missing"
+        ImportStatus.ERROR -> "Error"
+    }
+    return if (triggerLabel != null) "$base via $triggerLabel" else base
 }
 
 private fun formatTimestamp(epochMs: Long, formatter: DateTimeFormatter): String {

@@ -30,5 +30,8 @@ sealed interface ProviderBatchResult {
 
     data object PermissionMissing : ProviderBatchResult
 
-    data class Error(val message: String) : ProviderBatchResult
+    data class Error(
+        val message: String,
+        val isRecoverable: Boolean = true,
+    ) : ProviderBatchResult
 }

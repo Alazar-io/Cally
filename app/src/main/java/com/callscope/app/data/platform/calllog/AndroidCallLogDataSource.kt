@@ -3,8 +3,11 @@ package com.callscope.app.data.platform.calllog
 import android.content.ContentResolver
 import android.content.Context
 import android.database.Cursor
+import android.database.sqlite.SQLiteException
 import android.os.Build
 import android.os.Bundle
+import android.os.DeadObjectException
+import android.os.RemoteException
 import android.provider.CallLog
 import android.telephony.PhoneNumberUtils
 import com.callscope.app.core.permissions.PermissionDiagnostics
@@ -15,7 +18,8 @@ import java.util.Locale
 
 /**
  * Queries [CallLog.Calls.CONTENT_URI] safely via [ContentResolver] using bounded keyset pagination
- * (`DATE DESC, _ID DESC`). Never logs raw phone numbers, contact names, or call details.
+ * (`DATE DESC, _ID DESC`) and optional incremental overlap filters. Never logs raw phone numbers,
+ * contact names, or call details.
  */
 class AndroidCallLogDataSource(
     context: Context,
@@ -58,6 +62,7 @@ class AndroidCallLogDataSource(
     override suspend fun readBatch(
         anchor: CallLogPageAnchor?,
         batchSize: Int,
+        modifiedOrDateSinceMs: Long?,
     ): ProviderBatchResult = withContext(Dispatchers.IO) {
         if (!PermissionDiagnostics.hasReadCallLogPermission(appContext)) {
             return@withContext ProviderBatchResult.PermissionMissing
@@ -80,9 +85,12 @@ class AndroidCallLogDataSource(
         )
 
         return@withContext try {
-            val cursor = queryCallLogCursor(projection, anchor, boundedBatchSize)
+            val cursor = queryCallLogCursor(projection, anchor, boundedBatchSize, modifiedOrDateSinceMs)
             if (cursor == null) {
-                ProviderBatchResult.Error("CallLog provider returned a null cursor.")
+                ProviderBatchResult.Error(
+                    message = "CallLog provider returned a null cursor.",
+                    isRecoverable = true,
+                )
             } else {
                 cursor.use { activeCursor ->
                     val rows = parseCursorRows(activeCursor, boundedBatchSize)
@@ -107,30 +115,46 @@ class AndroidCallLogDataSource(
             ProviderBatchResult.PermissionMissing
         } catch (exception: Exception) {
             val reason = exception.javaClass.simpleName
-            ProviderBatchResult.Error("Unable to query call log ($reason).")
+            val recoverable = isRecoverableException(exception)
+            ProviderBatchResult.Error(
+                message = "Unable to query call log ($reason).",
+                isRecoverable = recoverable,
+            )
         }
+    }
+
+    private fun isRecoverableException(exception: Exception): Boolean {
+        return exception is RemoteException ||
+            exception is DeadObjectException ||
+            exception is IllegalStateException ||
+            exception is SQLiteException
     }
 
     private fun queryCallLogCursor(
         projection: Array<String>,
         anchor: CallLogPageAnchor?,
         boundedBatchSize: Int,
+        modifiedOrDateSinceMs: Long?,
     ): Cursor? {
         val resolver = appContext.contentResolver
-        val selection = if (anchor != null) {
-            "(${CallLog.Calls.DATE} < ?) OR (${CallLog.Calls.DATE} = ? AND ${CallLog.Calls._ID} < ?)"
-        } else {
-            null
+        val selectionClauses = mutableListOf<String>()
+        val selectionArgsList = mutableListOf<String>()
+
+        if (modifiedOrDateSinceMs != null && modifiedOrDateSinceMs > 0L) {
+            selectionClauses.add("(${CallLog.Calls.LAST_MODIFIED} >= ? OR ${CallLog.Calls.DATE} >= ?)")
+            selectionArgsList.add(modifiedOrDateSinceMs.toString())
+            selectionArgsList.add(modifiedOrDateSinceMs.toString())
         }
-        val selectionArgs = if (anchor != null) {
-            arrayOf(
-                anchor.dateEpochMs.toString(),
-                anchor.dateEpochMs.toString(),
-                anchor.providerCallId.toString(),
-            )
-        } else {
-            null
+
+        if (anchor != null) {
+            selectionClauses.add("((${CallLog.Calls.DATE} < ?) OR (${CallLog.Calls.DATE} = ? AND ${CallLog.Calls._ID} < ?))")
+            selectionArgsList.add(anchor.dateEpochMs.toString())
+            selectionArgsList.add(anchor.dateEpochMs.toString())
+            selectionArgsList.add(anchor.providerCallId.toString())
         }
+
+        val selection = if (selectionClauses.isEmpty()) null else selectionClauses.joinToString(" AND ")
+        val selectionArgs = if (selectionArgsList.isEmpty()) null else selectionArgsList.toTypedArray()
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val queryArgs = Bundle().apply {

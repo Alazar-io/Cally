@@ -76,10 +76,10 @@ Do not proceed to the next milestone without review and approval.
 
 ## Current status
 
-**Milestone 1 — Local database and historical import — implemented and verified (awaiting Milestone 2 approval).**
+**Milestone 2 — Automatic synchronization — implemented and verified via host unit tests and on-device instrumented tests (awaiting manual UI permission re-grant & Milestone 3 approval).**
 
-- Room `2.8.5` (`CallScopeDatabase` v1 with exported schema JSON in `app/schemas/`) stores `call_records` and `sync_metadata` locally.
-- Keyset-paginated batched import (`DATE DESC, _ID DESC`) with transactional upsert, deterministic SHA-256 fingerprinting, collision disambiguation (`collisionOrdinal`), and retention of records evicted by `CallLogProvider`.
-- **17 JVM unit tests** and **3 Room instrumented tests on Samsung `SM-A155F` (Android 15)** pass; Milestone 1 APK installed and launched on `SM-A155F`.
+- Room `2.8.5` (`CallScopeDatabase` **v2**, with explicit `MIGRATION_1_2` and exported schemas `1.json` & `2.json` in `app/schemas/`) tracks sync trigger, status, retry counts, watermarks, and archived call records locally.
+- Single-flight coalescing synchronization (`Mutex` + follow-up pass for mid-sync calls), 5-minute overlap incremental queries (`LAST_MODIFIED >= sinceMs OR DATE >= sinceMs`), foreground `ON_RESUME` refresh (30s cooldown), supplementary debounced `ContentObserver`, and deferred 6-hour battery-aware WorkManager `PeriodicWorkRequest` (`work-runtime-ktx:2.12.0`) with exponential backoff.
+- **18 JVM unit tests** and **13 Android instrumented tests on Samsung `SM-A155F` (Android 15)** pass with `0` failures and `0` skipped.
 
-See `DEVELOPMENT_PLAN.md` and `ARCHITECTURE.md`.
+See `DEVELOPMENT_PLAN.md`, `ARCHITECTURE.md`, and `DECISIONS.md`.

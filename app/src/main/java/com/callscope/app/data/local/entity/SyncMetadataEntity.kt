@@ -17,8 +17,12 @@ data class SyncMetadataEntity(
     val providerWatermarkDateMs: Long,
     @ColumnInfo(name = "provider_watermark_modified_ms")
     val providerWatermarkModifiedMs: Long,
+    @ColumnInfo(name = "last_sync_trigger")
+    val lastSyncTrigger: String?,
     @ColumnInfo(name = "last_import_status")
     val lastImportStatus: String,
+    @ColumnInfo(name = "consecutive_failure_count")
+    val consecutiveFailureCount: Int = 0,
     @ColumnInfo(name = "last_import_batch_count")
     val lastImportBatchCount: Int,
     @ColumnInfo(name = "last_inserted_count")

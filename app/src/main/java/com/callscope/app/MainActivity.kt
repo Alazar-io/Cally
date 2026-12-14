@@ -16,7 +16,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.permissions.PermissionDiagnostics
+import com.callscope.app.data.sync.CallLogForegroundObserver
 import com.callscope.app.presentation.m1.CallArchiveScreen
 import com.callscope.app.presentation.m1.CallArchiveViewModel
 import com.callscope.app.presentation.theme.CallScopeTheme
@@ -25,12 +28,23 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: CallArchiveViewModel by viewModels {
         val app = application as CallScopeApplication
-        CallArchiveViewModel.Factory(app.callArchiveRepository)
+        CallArchiveViewModel.Factory(
+            repository = app.callArchiveRepository,
+            syncScheduler = app.syncScheduler,
+        )
     }
+
+    private lateinit var foregroundObserver: CallLogForegroundObserver
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        foregroundObserver = CallLogForegroundObserver(
+            context = applicationContext,
+            scope = lifecycleScope,
+            onCallLogChanged = { viewModel.onCallLogChangedInForeground() },
+        )
 
         setContent {
             CallScopeTheme {
@@ -40,11 +54,15 @@ class MainActivity : ComponentActivity() {
                 val permissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission(),
                 ) {
-                    syncPermissionAndDiagnostics()
+                    syncPermissionAndObserver()
                 }
 
                 LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                    syncPermissionAndDiagnostics()
+                    syncPermissionAndObserver()
+                }
+
+                LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+                    foregroundObserver.stop()
                 }
 
                 CallArchiveScreen(
@@ -60,9 +78,13 @@ class MainActivity : ComponentActivity() {
                         )
                         startActivity(intent)
                     },
-                    onImportNow = {
-                        syncPermissionAndDiagnostics()
-                        viewModel.importCallHistory()
+                    onSyncNow = {
+                        syncPermissionAndObserver()
+                        viewModel.syncNow()
+                    },
+                    onFullRescan = {
+                        syncPermissionAndObserver()
+                        viewModel.fullRescan()
                     },
                     onToggleMaskNumbers = viewModel::toggleMaskNumbers,
                 )
@@ -70,12 +92,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun syncPermissionAndDiagnostics() {
+    private fun syncPermissionAndObserver() {
         val permissionState = PermissionDiagnostics.resolveCallLogPermissionState(this)
         val diagnostics = PermissionDiagnostics.collectDeviceInstallDiagnostics(this)
         viewModel.updateEnvironmentAndPermission(
             permissionState = permissionState,
             diagnostics = diagnostics,
         )
+        if (permissionState == CallLogPermissionState.GRANTED) {
+            foregroundObserver.startIfPermitted()
+        } else {
+            foregroundObserver.stop()
+        }
     }
 }

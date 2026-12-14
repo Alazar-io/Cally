@@ -2,10 +2,15 @@ package com.callscope.app.presentation.m1
 
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.permissions.DeviceInstallDiagnostics
+import com.callscope.app.data.sync.SyncScheduler
 import com.callscope.app.domain.model.ArchivedCallRecord
+import com.callscope.app.domain.model.BackgroundScheduleState
+import com.callscope.app.domain.model.BackgroundSyncScheduleInfo
 import com.callscope.app.domain.model.ImportResult
 import com.callscope.app.domain.model.ImportStatus
+import com.callscope.app.domain.model.SyncMode
 import com.callscope.app.domain.model.SyncStatusSnapshot
+import com.callscope.app.domain.model.SyncTrigger
 import com.callscope.app.domain.repository.CallArchiveRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -48,11 +53,29 @@ class CallArchiveViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private class FakeSyncScheduler : SyncScheduler {
+        val scheduleFlow = MutableStateFlow(BackgroundSyncScheduleInfo(BackgroundScheduleState.NOT_SCHEDULED))
+        var ensureCalls = 0
+        var cancelCalls = 0
+
+        override fun ensurePeriodicSyncScheduled() {
+            ensureCalls++
+            scheduleFlow.value = BackgroundSyncScheduleInfo(BackgroundScheduleState.ENQUEUED)
+        }
+
+        override fun cancelPeriodicSync() {
+            cancelCalls++
+            scheduleFlow.value = BackgroundSyncScheduleInfo(BackgroundScheduleState.CANCELLED)
+        }
+
+        override fun observeBackgroundScheduleInfo(): Flow<BackgroundSyncScheduleInfo> = scheduleFlow
+    }
+
     private class FakeCallArchiveRepository : CallArchiveRepository {
         val recordsFlow = MutableStateFlow<List<ArchivedCallRecord>>(emptyList())
         val countFlow = MutableStateFlow(0)
         val syncStatusFlow = MutableStateFlow<SyncStatusSnapshot?>(null)
-        var importCalls = 0
+        val recordedCalls = mutableListOf<Pair<SyncTrigger, SyncMode>>()
         var nextResult: ImportResult = ImportResult.Success(
             totalProcessed = 5,
             inserted = 5,
@@ -60,14 +83,19 @@ class CallArchiveViewModelTest {
             unchanged = 0,
             batchesProcessed = 1,
             totalArchived = 5,
+            modeUsed = SyncMode.FULL,
         )
 
         override fun observeRecentCalls(limit: Int): Flow<List<ArchivedCallRecord>> = recordsFlow
         override fun observeTotalArchivedCount(): Flow<Int> = countFlow
         override fun observeSyncStatus(): Flow<SyncStatusSnapshot?> = syncStatusFlow
 
-        override suspend fun importAllAvailable(batchSize: Int): ImportResult {
-            importCalls++
+        override suspend fun sync(
+            trigger: SyncTrigger,
+            mode: SyncMode,
+            batchSize: Int,
+        ): ImportResult {
+            recordedCalls.add(trigger to mode)
             if (nextResult is ImportResult.Success) {
                 val success = nextResult as ImportResult.Success
                 countFlow.value = success.totalArchived
@@ -76,7 +104,9 @@ class CallArchiveViewModelTest {
                     lastSuccessfulSyncEpochMs = 2_000L,
                     providerWatermarkDateMs = 2_000L,
                     providerWatermarkModifiedMs = 2_000L,
+                    lastSyncTrigger = trigger,
                     lastImportStatus = ImportStatus.SUCCESS,
+                    consecutiveFailureCount = 0,
                     lastImportBatchCount = success.batchesProcessed,
                     lastInsertedCount = success.inserted,
                     lastUpdatedCount = success.updated,
@@ -89,52 +119,129 @@ class CallArchiveViewModelTest {
     }
 
     @Test
-    fun `auto imports once when permission becomes granted and archive is empty`() = runTest {
+    fun `foreground resume schedules background sync and triggers incremental sync respecting cooldown`() = runTest {
         val repo = FakeCallArchiveRepository()
-        val viewModel = CallArchiveViewModel(repo)
+        val scheduler = FakeSyncScheduler()
+        var nowMs = 100_000L
+        val viewModel = CallArchiveViewModel(
+            repository = repo,
+            syncScheduler = scheduler,
+            clockEpochMs = { nowMs },
+            foregroundCooldownMs = 30_000L,
+        )
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
+        // First resume with permission granted -> schedules background + runs foreground sync
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
         advanceUntilIdle()
+        assertEquals(1, scheduler.ensureCalls)
+        assertEquals(listOf(SyncTrigger.FOREGROUND_RESUME to SyncMode.INCREMENTAL), repo.recordedCalls)
+        assertEquals(BackgroundScheduleState.ENQUEUED, viewModel.uiState.value.backgroundSchedule.state)
 
-        assertEquals(1, repo.importCalls)
-        assertEquals(5, viewModel.uiState.value.totalArchivedCount)
-        assertTrue(viewModel.uiState.value.lastRunSummary?.contains("5 inserted") == true)
-        assertNull(viewModel.uiState.value.errorMessage)
+        // Rapid resume within cooldown -> skips duplicate foreground sync
+        nowMs += 10_000L
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
+        advanceUntilIdle()
+        assertEquals(1, repo.recordedCalls.size)
+
+        // Resume after cooldown -> triggers incremental foreground sync again
+        nowMs += 30_000L
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
+        advanceUntilIdle()
+        assertEquals(2, repo.recordedCalls.size)
         job.cancel()
     }
 
     @Test
-    fun `does not import when permission is denied`() = runTest {
+    fun `revoking permission cancels background schedule and restoring permission resumes sync`() = runTest {
         val repo = FakeCallArchiveRepository()
-        val viewModel = CallArchiveViewModel(repo)
+        val scheduler = FakeSyncScheduler()
+        var nowMs = 100_000L
+        val viewModel = CallArchiveViewModel(repo, scheduler, { nowMs }, 30_000L)
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
+        advanceUntilIdle()
+        assertEquals(1, scheduler.ensureCalls)
+        assertEquals(1, repo.recordedCalls.size)
+
+        // Permission revoked in Settings
+        nowMs += 5_000L
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.DENIED_CAN_RETRY, diagnostics)
         advanceUntilIdle()
+        assertEquals(1, scheduler.cancelCalls)
+        assertEquals(BackgroundScheduleState.CANCELLED, viewModel.uiState.value.backgroundSchedule.state)
+        assertEquals(5, viewModel.uiState.value.totalArchivedCount)
 
-        assertEquals(0, repo.importCalls)
+        // Foreground observer ignored while denied
+        viewModel.onCallLogChangedInForeground()
+        advanceUntilIdle()
+        assertEquals(1, repo.recordedCalls.size)
+
+        // Permission restored -> immediately re-schedules and syncs without waiting for cooldown
+        nowMs += 1_000L
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
+        advanceUntilIdle()
+        assertEquals(2, scheduler.ensureCalls)
+        assertEquals(2, repo.recordedCalls.size)
         job.cancel()
     }
 
     @Test
-    fun `surfaces error safely when import fails and allows toggling mask`() = runTest {
+    fun `manual sync, full rescan, content observer, error handling, and mask toggle work cleanly`() = runTest {
         val repo = FakeCallArchiveRepository()
-        val viewModel = CallArchiveViewModel(repo)
+        val scheduler = FakeSyncScheduler()
+        val viewModel = CallArchiveViewModel(repo, scheduler, { 100_000L }, 30_000L)
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
         advanceUntilIdle()
 
-        repo.nextResult = ImportResult.Error("Provider failed")
-        viewModel.importCallHistory()
+        viewModel.onCallLogChangedInForeground()
         advanceUntilIdle()
+        assertEquals(SyncTrigger.CONTENT_OBSERVER to SyncMode.INCREMENTAL, repo.recordedCalls[1])
 
-        assertEquals("Provider failed", viewModel.uiState.value.errorMessage)
+        viewModel.fullRescan()
+        advanceUntilIdle()
+        assertEquals(SyncTrigger.MANUAL_FULL to SyncMode.FULL, repo.recordedCalls[2])
+
+        repo.nextResult = ImportResult.Error("Provider unavailable", isRecoverable = true)
+        viewModel.syncNow()
+        advanceUntilIdle()
+        assertEquals("Provider unavailable", viewModel.uiState.value.errorMessage)
+
         assertTrue(viewModel.uiState.value.maskNumbers)
         viewModel.toggleMaskNumbers(false)
         advanceUntilIdle()
         assertFalse(viewModel.uiState.value.maskNumbers)
+
+        repo.nextResult = ImportResult.AlreadyInProgress
+        viewModel.syncNow()
+        advanceUntilIdle()
+        // AlreadyInProgress clears error/isSyncing safely without surfacing a spurious error
+        assertNull(viewModel.uiState.value.errorMessage)
+        assertFalse(viewModel.uiState.value.isSyncing)
+        job.cancel()
+    }
+
+    @Test
+    fun `manual sync when permission missing surfaces safe message without calling repository`() = runTest {
+        val repo = FakeCallArchiveRepository()
+        val scheduler = FakeSyncScheduler()
+        val viewModel = CallArchiveViewModel(repo, scheduler)
+        val job = backgroundScope.launch { viewModel.uiState.collect {} }
+
+        viewModel.updateEnvironmentAndPermission(CallLogPermissionState.NOT_REQUESTED, diagnostics)
+        advanceUntilIdle()
+
+        viewModel.syncNow()
+        advanceUntilIdle()
+        assertTrue(repo.recordedCalls.isEmpty())
+        assertEquals(
+            "READ_CALL_LOG permission is required to synchronize new records.",
+            viewModel.uiState.value.errorMessage,
+        )
+        assertNull(viewModel.uiState.value.syncStatus)
         job.cancel()
     }
 }
