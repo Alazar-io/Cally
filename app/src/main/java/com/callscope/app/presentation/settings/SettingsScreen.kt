@@ -242,7 +242,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "Choose how CALLY adapts to Light, Deep Midnight Navy Dark, or your system theme.",
+                    text = "Choose how CALLY adapts to Light, OLED Black Dark, or your system theme.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

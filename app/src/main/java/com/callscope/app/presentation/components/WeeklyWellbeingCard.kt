@@ -1,6 +1,5 @@
 package com.callscope.app.presentation.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -446,8 +445,7 @@ fun WeeklyWellbeingSection(
             if (inspectedDay != null) {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                 ) {
                     Column(
                         modifier = Modifier
@@ -816,20 +814,16 @@ fun WeeklyDetailSheetContent(
                     onClick = { onSelectDay(null) },
                     shape = MaterialTheme.shapes.small,
                     color = if (activeDay == null) {
-                        MaterialTheme.colorScheme.primaryContainer
+                        MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.surface
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                     },
-                    border = BorderStroke(
-                        1.dp,
-                        if (activeDay == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                    ),
                 ) {
                     Text(
                         text = "All Week",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (activeDay == null) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -843,21 +837,17 @@ fun WeeklyDetailSheetContent(
                         onClick = { onSelectDay(idx) },
                         shape = MaterialTheme.shapes.small,
                         color = if (isSel) {
-                            MaterialTheme.colorScheme.primaryContainer
+                            MaterialTheme.colorScheme.primary
                         } else {
-                            MaterialTheme.colorScheme.surface
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                         },
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        ),
                     ) {
                         val badgeSuffix = if (bucket.callCount > 0) " (${bucket.callCount})" else ""
                         Text(
                             text = "${bucket.shortDayName}$badgeSuffix",
                             style = MaterialTheme.typography.labelMedium,
                             color = when {
-                                isSel -> MaterialTheme.colorScheme.onPrimaryContainer
+                                isSel -> MaterialTheme.colorScheme.onPrimary
                                 bucket.callCount > 0 -> MaterialTheme.colorScheme.onSurface
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                             },
@@ -1094,9 +1084,8 @@ private fun WeeklyContactBreakdownRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
         Column(
             modifier = Modifier
