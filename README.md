@@ -76,6 +76,10 @@ Do not proceed to the next milestone without review and approval.
 
 ## Current status
 
-**Milestone 0 — Technical foundation and feasibility proof — planned / in progress.**
+**Milestone 0 — Technical foundation and feasibility proof — host build & unit tests complete; awaiting physical-device verification.**
 
-See `DEVELOPMENT_PLAN.md` and the separate Milestone 0 task prompt supplied to Antigravity.
+- Debug APK builds cleanly (`compileSdk 36`, `targetSdk 36`, `minSdk 26`, AGP `9.1.0`, Gradle `9.3.1`).
+- 13 JVM unit tests pass across masking, duration formatting, call-type/origin inspection, and ViewModel state transitions.
+- Physical Samsung device testing is still required to verify `READ_CALL_LOG` permission granting, returned `CallLog.Calls` columns, SIM/account metadata, and VoIP presence.
+
+See `DEVELOPMENT_PLAN.md` and `MILESTONE_0_TASK.md`.
