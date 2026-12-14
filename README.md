@@ -76,12 +76,10 @@ Do not proceed to the next milestone without review and approval.
 
 ## Current status
 
-**Milestone 0 — Technical foundation and feasibility proof — verified on host and physical Samsung device (awaiting Milestone 1 approval).**
+**Milestone 1 — Local database and historical import — implemented and verified (awaiting Milestone 2 approval).**
 
-- Debug APK builds cleanly (`compileSdk 36`, `targetSdk 36`, `minSdk 26`, AGP `9.1.0`, Gradle `9.3.1`) and 13 JVM unit tests pass.
-- Physical-device verification completed on **Samsung SM-A155F** (`Android 15` / `API 35` / `One UI 7`) via `adb install`:
-  - `READ_CALL_LOG` automatically received `RESTRICTION_INSTALLER_EXEMPT` via the ADB install route and was granted through the runtime permission prompt.
-  - Bounded `CallLog.Calls.CONTENT_URI` query (`25` rows) succeeded with `com.android.phone/com.android.services.telephony.TelephonyConnectionService`, `PHONE_ACCOUNT_ID` length `1`, and `FEATURES` (`VoLTE`).
-  - Manual on-device APK sideloading (e.g., via Samsung My Files without ADB) has not yet been tested.
+- Room `2.8.5` (`CallScopeDatabase` v1 with exported schema JSON in `app/schemas/`) stores `call_records` and `sync_metadata` locally.
+- Keyset-paginated batched import (`DATE DESC, _ID DESC`) with transactional upsert, deterministic SHA-256 fingerprinting, collision disambiguation (`collisionOrdinal`), and retention of records evicted by `CallLogProvider`.
+- **17 JVM unit tests** and **3 Room instrumented tests on Samsung `SM-A155F` (Android 15)** pass; Milestone 1 APK installed and launched on `SM-A155F`.
 
-See `DEVELOPMENT_PLAN.md` and `MILESTONE_0_TASK.md`.
+See `DEVELOPMENT_PLAN.md` and `ARCHITECTURE.md`.

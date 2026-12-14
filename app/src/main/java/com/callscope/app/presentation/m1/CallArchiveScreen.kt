@@ -1,4 +1,4 @@
-package com.callscope.app.presentation.m0
+package com.callscope.app.presentation.m1
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,13 +14,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -33,19 +34,22 @@ import androidx.compose.ui.unit.dp
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.permissions.DeviceInstallDiagnostics
 import com.callscope.app.core.util.DurationFormatter
-import com.callscope.app.data.platform.calllog.CallLogMetadataSummary
-import com.callscope.app.data.platform.calllog.CallLogSampleRecord
+import com.callscope.app.core.util.PhoneNumberMasker
+import com.callscope.app.data.platform.calllog.CallClassificationInspector
+import com.callscope.app.domain.model.ArchivedCallRecord
+import com.callscope.app.domain.model.SyncStatusSnapshot
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CallLogProofScreen(
-    uiState: CallLogProofUiState,
+fun CallArchiveScreen(
+    uiState: CallArchiveUiState,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onRefresh: () -> Unit,
+    onImportNow: () -> Unit,
+    onToggleMaskNumbers: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dateFormatter = remember {
@@ -65,7 +69,7 @@ fun CallLogProofScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Milestone 0 — Feasibility Proof",
+                            text = "Milestone 1 — Local Room Archive",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -74,10 +78,10 @@ fun CallLogProofScreen(
                 actions = {
                     if (uiState.permissionState == CallLogPermissionState.GRANTED) {
                         TextButton(
-                            onClick = onRefresh,
-                            enabled = !uiState.isLoading,
+                            onClick = onImportNow,
+                            enabled = !uiState.isImporting,
                         ) {
-                            Text("Refresh")
+                            Text("Import")
                         }
                     }
                 },
@@ -96,8 +100,22 @@ fun CallLogProofScreen(
                     permissionState = uiState.permissionState,
                     onRequestPermission = onRequestPermission,
                     onOpenAppSettings = onOpenAppSettings,
-                    onRefresh = onRefresh,
                 )
+            }
+
+            item(key = "archive_status_card") {
+                ArchiveStatusCard(
+                    uiState = uiState,
+                    formatter = dateFormatter,
+                    onImportNow = onImportNow,
+                    onToggleMaskNumbers = onToggleMaskNumbers,
+                )
+            }
+
+            uiState.errorMessage?.let { message ->
+                item(key = "error_card") {
+                    ErrorCard(message = message, onRetry = onImportNow)
+                }
             }
 
             uiState.diagnostics?.let { diagnostics ->
@@ -106,57 +124,31 @@ fun CallLogProofScreen(
                 }
             }
 
-            if (uiState.permissionState == CallLogPermissionState.GRANTED) {
-                when {
-                    uiState.isLoading -> {
-                        item(key = "loading_state") {
-                            LoadingCard()
-                        }
-                    }
+            if (uiState.archivedRecords.isEmpty()) {
+                item(key = "empty_archive") {
+                    EmptyArchiveCard(
+                        permissionGranted = uiState.permissionState == CallLogPermissionState.GRANTED,
+                        onImportNow = onImportNow,
+                    )
+                }
+            } else {
+                item(key = "archive_header") {
+                    Text(
+                        text = "Archived Records (showing ${uiState.archivedRecords.size} of ${uiState.totalArchivedCount})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
 
-                    uiState.errorMessage != null -> {
-                        item(key = "error_state") {
-                            ErrorCard(
-                                message = uiState.errorMessage,
-                                onRetry = onRefresh,
-                            )
-                        }
-                    }
-
-                    else -> {
-                        uiState.metadataSummary?.let { summary ->
-                            item(key = "metadata_summary") {
-                                MetadataSummaryCard(summary = summary)
-                            }
-                        }
-
-                        if (uiState.records.isEmpty()) {
-                            item(key = "empty_state") {
-                                EmptyCallLogCard(onRefresh = onRefresh)
-                            }
-                        } else {
-                            item(key = "sample_header") {
-                                Text(
-                                    text = "Sample Call Records (${uiState.records.size})",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-
-                            items(
-                                items = uiState.records,
-                                key = { record -> "${record.id}_${record.dateEpochMs}" },
-                            ) { record ->
-                                CallSampleRecordCard(
-                                    record = record,
-                                    formattedTimestamp = formatTimestamp(
-                                        epochMs = record.dateEpochMs,
-                                        formatter = dateFormatter,
-                                    ),
-                                )
-                            }
-                        }
-                    }
+                items(
+                    items = uiState.archivedRecords,
+                    key = { record -> record.id },
+                ) { record ->
+                    ArchivedCallRecordCard(
+                        record = record,
+                        maskNumbers = uiState.maskNumbers,
+                        formattedTimestamp = formatTimestamp(record.dateEpochMs, dateFormatter),
+                    )
                 }
             }
         }
@@ -168,30 +160,29 @@ private fun PermissionStatusCard(
     permissionState: CallLogPermissionState,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onRefresh: () -> Unit,
 ) {
     val (statusLabel, description, isWarning) = when (permissionState) {
         CallLogPermissionState.GRANTED -> Triple(
             "Granted",
-            "READ_CALL_LOG is active. CallScope can read a bounded sample locally without sending data anywhere.",
+            "READ_CALL_LOG is active. CallScope imports call history into its private local Room database.",
             false,
         )
 
         CallLogPermissionState.NOT_REQUESTED -> Triple(
             "Not Requested",
-            "CallScope needs READ_CALL_LOG to read your device's local call history for offline analytics. Your records never leave this device.",
+            "CallScope needs READ_CALL_LOG to archive your call history locally. Existing archived records remain intact on-device.",
             false,
         )
 
         CallLogPermissionState.DENIED_CAN_RETRY -> Triple(
             "Denied",
-            "Call-log access was denied. Without READ_CALL_LOG, CallScope cannot read call history. You can retry the system permission request below.",
+            "READ_CALL_LOG was denied. New calls cannot be imported, though previously archived local records remain preserved.",
             true,
         )
 
         CallLogPermissionState.PERMANENTLY_DENIED_OR_BLOCKED -> Triple(
             "Blocked / Permanently Denied",
-            "The system permission dialog is unavailable. Either permission was denied permanently, or READ_CALL_LOG was not allowlisted by the package installer (hard-restricted permission). Check App Info settings or install via Android Studio / ADB.",
+            "Permission prompt is unavailable. Open App Settings to grant READ_CALL_LOG, or verify installer allowlisting.",
             true,
         )
     }
@@ -230,38 +221,114 @@ private fun PermissionStatusCard(
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when (permissionState) {
-                    CallLogPermissionState.GRANTED -> {
-                        OutlinedButton(onClick = onRefresh) {
-                            Text("Re-query Sample")
+            if (permissionState != CallLogPermissionState.GRANTED) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (permissionState) {
+                        CallLogPermissionState.NOT_REQUESTED -> {
+                            Button(onClick = onRequestPermission) {
+                                Text("Grant Call Log Access")
+                            }
                         }
-                    }
 
-                    CallLogPermissionState.NOT_REQUESTED -> {
-                        Button(onClick = onRequestPermission) {
-                            Text("Grant Call Log Access")
+                        CallLogPermissionState.DENIED_CAN_RETRY -> {
+                            Button(onClick = onRequestPermission) {
+                                Text("Retry Permission")
+                            }
+                            OutlinedButton(onClick = onOpenAppSettings) {
+                                Text("App Settings")
+                            }
                         }
-                    }
 
-                    CallLogPermissionState.DENIED_CAN_RETRY -> {
-                        Button(onClick = onRequestPermission) {
-                            Text("Retry Permission")
+                        CallLogPermissionState.PERMANENTLY_DENIED_OR_BLOCKED -> {
+                            Button(onClick = onOpenAppSettings) {
+                                Text("Open App Settings")
+                            }
+                            OutlinedButton(onClick = onRequestPermission) {
+                                Text("Retry Prompt")
+                            }
                         }
-                        OutlinedButton(onClick = onOpenAppSettings) {
-                            Text("App Settings")
-                        }
-                    }
 
-                    CallLogPermissionState.PERMANENTLY_DENIED_OR_BLOCKED -> {
-                        Button(onClick = onOpenAppSettings) {
-                            Text("Open App Settings")
-                        }
-                        OutlinedButton(onClick = onRequestPermission) {
-                            Text("Retry Prompt")
-                        }
+                        CallLogPermissionState.GRANTED -> Unit
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchiveStatusCard(
+    uiState: CallArchiveUiState,
+    formatter: DateTimeFormatter,
+    onImportNow: () -> Unit,
+    onToggleMaskNumbers: (Boolean) -> Unit,
+) {
+    val syncStatus: SyncStatusSnapshot? = uiState.syncStatus
+    Card {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Local Archive Status",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = "Total archived in Room: ${uiState.totalArchivedCount}",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = "Last import status: ${syncStatus?.lastImportStatus?.name ?: "NEVER_RUN"}",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            syncStatus?.lastSuccessfulSyncEpochMs?.let { syncedAt ->
+                Text(
+                    text = "Last successful sync: ${formatTimestamp(syncedAt, formatter)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val runSummary = uiState.lastRunSummary ?: syncStatus?.let {
+                "Last run: ${it.lastInsertedCount} inserted, ${it.lastUpdatedCount} updated, ${it.lastUnchangedCount} unchanged (${it.lastImportBatchCount} batch(es))"
+            }
+            runSummary?.let { summary ->
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (uiState.isImporting) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onImportNow,
+                    enabled = !uiState.isImporting && uiState.permissionState == CallLogPermissionState.GRANTED,
+                ) {
+                    Text(if (uiState.totalArchivedCount == 0) "Import Call History" else "Re-import (Sync)")
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = "Mask",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Switch(
+                        checked = uiState.maskNumbers,
+                        onCheckedChange = onToggleMaskNumbers,
+                    )
                 }
             }
         }
@@ -283,68 +350,31 @@ private fun DeviceDiagnosticsCard(diagnostics: DeviceInstallDiagnostics) {
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "Device: ${diagnostics.manufacturer} ${diagnostics.model}",
+                text = "Device: ${diagnostics.manufacturer} ${diagnostics.model} • Android ${diagnostics.androidVersion} (API ${diagnostics.sdkInt})",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(
-                text = "Android: ${diagnostics.androidVersion} (API ${diagnostics.sdkInt})",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                text = "Installer package: ${diagnostics.installerPackage ?: "None / Direct ADB or Unknown"}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MetadataSummaryCard(summary: CallLogMetadataSummary) {
-    Card {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = "Cellular vs. VoIP & SIM Metadata Inspection",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = "Sampled: ${summary.totalSampled} | Rows with PHONE_ACCOUNT_ID: ${summary.rowsWithPhoneAccountId}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                text = "Preliminary classification — Cellular: ${summary.cellularCandidateCount}, Third-party/VoIP: ${summary.thirdPartyCandidateCount}, Unclassified: ${summary.unclassifiedCount}",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Text(
-                text = if (summary.distinctComponentNames.isEmpty()) {
-                    "Account components: none reported"
-                } else {
-                    "Account components: ${summary.distinctComponentNames.joinToString()}"
-                },
+                text = "Installer: ${diagnostics.installerPackage ?: "None / Direct ADB"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (summary.observedFeatureFlags.isNotEmpty()) {
-                Text(
-                    text = "Observed FEATURES flags: ${summary.observedFeatureFlags.joinToString()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 }
 
 @Composable
-private fun CallSampleRecordCard(
-    record: CallLogSampleRecord,
+private fun ArchivedCallRecordCard(
+    record: ArchivedCallRecord,
+    maskNumbers: Boolean,
     formattedTimestamp: String,
 ) {
+    val displayNumber = if (maskNumbers) {
+        PhoneNumberMasker.mask(record.rawNumber)
+    } else {
+        record.rawNumber.ifBlank { "Unknown / Withheld" }
+    }
+    val displayTitle = record.cachedName ?: displayNumber
+
     Surface(
         shape = MaterialTheme.shapes.medium,
         tonalElevation = 1.dp,
@@ -361,7 +391,7 @@ private fun CallSampleRecordCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = record.displayTitle,
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
                 )
@@ -369,6 +399,13 @@ private fun CallSampleRecordCard(
                     text = record.callType.label,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (record.cachedName != null) {
+                Text(
+                    text = displayNumber,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Row(
@@ -387,19 +424,18 @@ private fun CallSampleRecordCard(
                 )
             }
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-            Text(
-                text = "Origin: ${record.originClassification.label} • Component: ${record.phoneAccountComponentName ?: "null"}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val extras = buildList {
-                add("Account ID: ${record.phoneAccountIdHint ?: "none"}")
+            val accountHint = CallClassificationInspector.redactAccountIdHint(record.phoneAccountId) ?: "none"
+            val details = buildList {
+                add("Local ID #${record.id}")
+                add("Provider ID #${record.providerCallId ?: "?"}")
+                add(record.originClassification.label)
+                add("Account: $accountHint")
                 if (record.featureFlags.isNotEmpty()) {
-                    add("Features: ${record.featureFlags.joinToString("+")}")
+                    add(record.featureFlags.joinToString("+"))
                 }
             }
             Text(
-                text = extras.joinToString(" • "),
+                text = details.joinToString(" • "),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -408,26 +444,10 @@ private fun CallSampleRecordCard(
 }
 
 @Composable
-private fun LoadingCard() {
-    Card {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            CircularProgressIndicator()
-            Text(
-                text = "Reading call-log sample…",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    }
-}
-
-@Composable
-private fun EmptyCallLogCard(onRefresh: () -> Unit) {
+private fun EmptyArchiveCard(
+    permissionGranted: Boolean,
+    onImportNow: () -> Unit,
+) {
     Card {
         Column(
             modifier = Modifier
@@ -436,16 +456,22 @@ private fun EmptyCallLogCard(onRefresh: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "No call records found",
+                text = "Local archive is empty",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "The query succeeded, but CallLog.Calls returned 0 rows on this device.",
+                text = if (permissionGranted) {
+                    "Tap Import Call History to copy available records into Room."
+                } else {
+                    "Grant READ_CALL_LOG permission above to import existing call records."
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
-            OutlinedButton(onClick = onRefresh) {
-                Text("Refresh")
+            if (permissionGranted) {
+                OutlinedButton(onClick = onImportNow) {
+                    Text("Import Call History")
+                }
             }
         }
     }
@@ -468,7 +494,7 @@ private fun ErrorCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Call-log query failed",
+                text = "Import error",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onErrorContainer,

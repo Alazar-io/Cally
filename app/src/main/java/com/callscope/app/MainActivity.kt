@@ -17,15 +17,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.callscope.app.core.permissions.PermissionDiagnostics
-import com.callscope.app.data.platform.calllog.AndroidCallLogDataSource
-import com.callscope.app.presentation.m0.CallLogProofScreen
-import com.callscope.app.presentation.m0.CallLogProofViewModel
+import com.callscope.app.presentation.m1.CallArchiveScreen
+import com.callscope.app.presentation.m1.CallArchiveViewModel
 import com.callscope.app.presentation.theme.CallScopeTheme
 
 class MainActivity : ComponentActivity() {
 
-    private val viewModel: CallLogProofViewModel by viewModels {
-        CallLogProofViewModel.Factory(AndroidCallLogDataSource(applicationContext))
+    private val viewModel: CallArchiveViewModel by viewModels {
+        val app = application as CallScopeApplication
+        CallArchiveViewModel.Factory(app.callArchiveRepository)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
                     syncPermissionAndDiagnostics()
                 }
 
-                CallLogProofScreen(
+                CallArchiveScreen(
                     uiState = uiState,
                     onRequestPermission = {
                         PermissionDiagnostics.markPermissionRequested(context)
@@ -60,10 +60,11 @@ class MainActivity : ComponentActivity() {
                         )
                         startActivity(intent)
                     },
-                    onRefresh = {
+                    onImportNow = {
                         syncPermissionAndDiagnostics()
-                        viewModel.refreshSample()
+                        viewModel.importCallHistory()
                     },
+                    onToggleMaskNumbers = viewModel::toggleMaskNumbers,
                 )
             }
         }
