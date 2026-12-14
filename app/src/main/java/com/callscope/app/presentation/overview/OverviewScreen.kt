@@ -1,8 +1,9 @@
 package com.callscope.app.presentation.overview
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -128,7 +129,10 @@ fun OverviewScreen(
                             selected = uiState.selectedPeriod == period,
                             onClick = { onSelectPeriod(period) },
                             label = { Text(period.label) },
+                            border = null,
                             colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             ),
@@ -164,20 +168,35 @@ fun OverviewScreen(
                 val breakdown = analytics.breakdown
                 val comparison = analytics.comparison
 
-                // Hero anchor card: clear talk-time hierarchy for chosen window
+                // Hero anchor card: layered architectural Teal surface + Outfit tabular readout
                 item(key = "overview_hero") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.extraLarge,
                         color = semanticColors.heroContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(CallScopeSpacing.xl),
-                            verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
-                        ) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Canvas(modifier = Modifier.matchParentSize()) {
+                                val w = size.width
+                                val h = size.height
+                                val sweep = androidx.compose.ui.graphics.Path().apply {
+                                    moveTo(w * 0.48f, 0f)
+                                    lineTo(w, 0f)
+                                    lineTo(w, h * 0.88f)
+                                    cubicTo(w * 0.72f, h * 0.62f, w * 0.56f, h * 0.28f, w * 0.48f, 0f)
+                                    close()
+                                }
+                                drawPath(
+                                    path = sweep,
+                                    color = semanticColors.heroOnContainer.copy(alpha = 0.055f),
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(CallScopeSpacing.xl),
+                                verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
+                            ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -206,7 +225,7 @@ fun OverviewScreen(
 
                             Text(
                                 text = DurationFormatter.formatSeconds(breakdown.totalDurationSeconds),
-                                style = MaterialTheme.typography.displayMedium,
+                                style = MaterialTheme.typography.displayLarge,
                                 color = semanticColors.heroOnContainer,
                             )
 
@@ -262,6 +281,7 @@ fun OverviewScreen(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }

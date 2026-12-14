@@ -147,7 +147,7 @@ fun CallyWordmarkHeader(
                 text = "CALLY",
                 style = MaterialTheme.typography.titleLarge.copy(
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.6.sp,
+                    letterSpacing = 1.4.sp,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
             )

@@ -142,10 +142,12 @@ fun HistoryScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
+                    shape = MaterialTheme.shapes.large,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                        unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                     ),
                     placeholder = { Text("Search name or phone number") },
                     trailingIcon = {
@@ -175,7 +177,10 @@ fun HistoryScreen(
                             selected = uiState.historyDateFilter == filter,
                             onClick = { onSelectDateFilter(filter) },
                             label = { Text(filter.label) },
+                            border = null,
                             colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             ),
@@ -196,7 +201,10 @@ fun HistoryScreen(
                             selected = uiState.historyTypeFilter == filter,
                             onClick = { onSelectTypeFilter(filter) },
                             label = { Text(filter.label) },
+                            border = null,
                             colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             ),
@@ -217,12 +225,26 @@ fun HistoryScreen(
                             selected = uiState.historySimFilterAccountId == null,
                             onClick = { onSelectSimFilter(null) },
                             label = { Text("All SIMs") },
+                            border = null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
                         )
                         uiState.simInventory.accounts.forEach { account ->
                             FilterChip(
                                 selected = uiState.historySimFilterAccountId == account.accountId,
                                 onClick = { onSelectSimFilter(account.accountId) },
                                 label = { Text("${account.label} (${account.callCount})") },
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
                             )
                         }
                     }
