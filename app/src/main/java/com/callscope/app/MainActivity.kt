@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
                         val stamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
                             .withZone(ZoneId.systemDefault())
                             .format(Instant.now())
-                        createBackupLauncher.launch("callscope-backup-$stamp.json")
+                        createBackupLauncher.launch("cally-backup-$stamp.json")
                     },
                     onLaunchRestorePicker = {
                         openBackupLauncher.launch(arrayOf("application/json", "*/*"))

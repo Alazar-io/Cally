@@ -470,7 +470,7 @@ class CallArchiveViewModel(
                                 it.copy(
                                     isBackupBusy = false,
                                     pendingBackupDocument = null,
-                                    backupErrorMessage = "Unsupported backup format version v${parsed.version}. Update CallScope to restore this file.",
+                                    backupErrorMessage = "Unsupported backup format version v${parsed.version}. Update CALLY to restore this file.",
                                 )
                             }
                         }

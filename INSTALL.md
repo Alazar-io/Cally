@@ -1,6 +1,6 @@
-# CallScope Installation & Compatibility Guide (`1.0.0`)
+# CALLY Installation & Compatibility Guide (`1.0.0`)
 
-CallScope is a private, offline-first cellular call analytics application for Android (`minSdk 26` / Android 8.0 through `targetSdk 36` / Android 16). It requests **zero network permissions**, contains no trackers or cloud backends, and does **not** require registering as the device's default dialer.
+CALLY (package ID `com.callscope.app`) is a private, offline-first cellular call analytics application for Android (`minSdk 26` / Android 8.0 through `targetSdk 36` / Android 16). It requests **zero network permissions**, contains no trackers or cloud backends, and does **not** require registering as the device's default dialer.
 
 ---
 

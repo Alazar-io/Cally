@@ -1,8 +1,8 @@
-# CallScope
+# CALLY
 
-**Private, offline-first call analytics for Android.**
+**Your calls. Your patterns. Your insights.**
 
-CallScope is a native Android application that collects cellular call records, preserves them locally, and turns them into useful insights about calling habits.
+CALLY (formerly CallScope) is a private, offline-first Android call analytics application that preserves cellular call records locally and turns them into clear trends, interactive activity patterns, and contact-level insights.
 
 ## Product goals
 

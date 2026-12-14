@@ -7,18 +7,27 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import com.callscope.app.R
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.domain.analytics.AnalyticsPeriod
@@ -34,6 +44,7 @@ import com.callscope.app.domain.contacts.ContactSortOption
 import com.callscope.app.domain.history.HistoryCallTypeFilter
 import com.callscope.app.domain.history.HistoryDateFilter
 import com.callscope.app.domain.model.ArchivedCallRecord
+import com.callscope.app.presentation.components.CallyWordmarkHeader
 import com.callscope.app.presentation.contacts.ContactsScreen
 import com.callscope.app.presentation.history.HistoryScreen
 import com.callscope.app.presentation.insights.InsightsScreen
@@ -79,23 +90,41 @@ fun CallScopeAppShell(
     onConfirmRestore: (RestoreMode) -> Unit,
     onDismissPendingBackup: () -> Unit,
     modifier: Modifier = Modifier,
+    initialTab: MainTab = MainTab.OVERVIEW,
+    initialShowSettings: Boolean = false,
 ) {
-    var selectedTab by rememberSaveable { mutableStateOf(MainTab.OVERVIEW) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+    var showSettings by rememberSaveable { mutableStateOf(initialShowSettings) }
 
     BackHandler(enabled = showSettings) {
         showSettings = false
     }
 
-    Scaffold(
+    Surface(
         modifier = modifier.fillMaxSize(),
-        topBar = {
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
                 title = {
-                    Text(
-                        text = if (showSettings) "Settings" else selectedTab.label,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
+                    when {
+                        showSettings -> Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+
+                        selectedTab == MainTab.OVERVIEW -> CallyWordmarkHeader()
+
+                        else -> Text(
+                            text = selectedTab.label,
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    }
                 },
                 navigationIcon = {
                     if (showSettings) {
@@ -126,13 +155,96 @@ fun CallScopeAppShell(
                     }
                 },
             )
-        },
-        bottomBar = {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            )
+
+            val contentKey = if (showSettings) "settings" else selectedTab.name
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                AnimatedContent(
+                    targetState = contentKey,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(170)) togetherWith fadeOut(animationSpec = tween(130))
+                    },
+                    label = "CallyNavigation",
+                ) { target ->
+                    when (target) {
+                        "settings" -> SettingsScreen(
+                            uiState = uiState,
+                            onThemeModeChange = onThemeModeChange,
+                            onToggleMaskNumbers = onToggleMaskNumbers,
+                            onRequestPermission = onRequestPermission,
+                            onRequestPhoneStatePermission = onRequestPhoneStatePermission,
+                            onOpenAppSettings = onOpenAppSettings,
+                            onSyncNow = onSyncNow,
+                            onFullRescan = onFullRescan,
+                            onLaunchExportBackup = onLaunchExportBackup,
+                            onLaunchRestorePicker = onLaunchRestorePicker,
+                            onConfirmRestore = onConfirmRestore,
+                            onDismissPendingBackup = onDismissPendingBackup,
+                        )
+
+                        MainTab.OVERVIEW.name -> OverviewScreen(
+                            uiState = uiState,
+                            onSelectPeriod = onSelectAnalyticsPeriod,
+                            onRequestPermission = onRequestPermission,
+                            onOpenAppSettings = onOpenAppSettings,
+                            onSyncNow = onSyncNow,
+                            onOpenHistory = { selectedTab = MainTab.HISTORY },
+                            onOpenInsights = { selectedTab = MainTab.INSIGHTS },
+                        )
+
+                        MainTab.HISTORY.name -> HistoryScreen(
+                            uiState = uiState,
+                            onQueryChange = onHistoryQueryChange,
+                            onSelectDateFilter = onSelectHistoryDateFilter,
+                            onSelectTypeFilter = onSelectHistoryTypeFilter,
+                            onSelectSimFilter = onSelectHistorySimFilter,
+                            onRecordClick = { record ->
+                                onOpenContactForRecord(record)
+                                selectedTab = MainTab.CONTACTS
+                            },
+                            onRequestPermission = onRequestPermission,
+                            onOpenAppSettings = onOpenAppSettings,
+                            onSyncNow = onSyncNow,
+                        )
+
+                        MainTab.CONTACTS.name -> ContactsScreen(
+                            uiState = uiState,
+                            onQueryChange = onContactsQueryChange,
+                            onSelectSort = onSelectContactsSortOption,
+                            onSelectProfile = onSelectContactProfile,
+                            onRequestContactsPermission = onRequestContactsPermission,
+                            onRefreshContacts = onRefreshContacts,
+                        )
+
+                        MainTab.INSIGHTS.name -> InsightsScreen(
+                            uiState = uiState,
+                            onSelectPeriod = onSelectAnalyticsPeriod,
+                        )
+                    }
+                }
+            }
+
             if (!showSettings) {
-                NavigationBar {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp,
+                ) {
                     MainTab.entries.forEach { tab ->
+                        val selected = selectedTab == tab
                         NavigationBarItem(
-                            selected = selectedTab == tab,
+                            selected = selected,
                             onClick = {
                                 if (tab == MainTab.CONTACTS && selectedTab != MainTab.CONTACTS) {
                                     onSelectContactProfile(null)
@@ -146,74 +258,18 @@ fun CallScopeAppShell(
                                 )
                             },
                             label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
                         )
                     }
                 }
-            }
-        },
-    ) { innerPadding ->
-        val contentKey = if (showSettings) "settings" else selectedTab.name
-        AnimatedContent(
-            targetState = contentKey,
-            modifier = Modifier.padding(innerPadding),
-            transitionSpec = {
-                fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
-            },
-            label = "CallScopeNavigation",
-        ) { target ->
-            when (target) {
-                "settings" -> SettingsScreen(
-                    uiState = uiState,
-                    onThemeModeChange = onThemeModeChange,
-                    onToggleMaskNumbers = onToggleMaskNumbers,
-                    onRequestPermission = onRequestPermission,
-                    onRequestPhoneStatePermission = onRequestPhoneStatePermission,
-                    onOpenAppSettings = onOpenAppSettings,
-                    onSyncNow = onSyncNow,
-                    onFullRescan = onFullRescan,
-                    onLaunchExportBackup = onLaunchExportBackup,
-                    onLaunchRestorePicker = onLaunchRestorePicker,
-                    onConfirmRestore = onConfirmRestore,
-                    onDismissPendingBackup = onDismissPendingBackup,
-                )
-
-                MainTab.OVERVIEW.name -> OverviewScreen(
-                    uiState = uiState,
-                    onSelectPeriod = onSelectAnalyticsPeriod,
-                    onRequestPermission = onRequestPermission,
-                    onOpenAppSettings = onOpenAppSettings,
-                    onSyncNow = onSyncNow,
-                    onOpenHistory = { selectedTab = MainTab.HISTORY },
-                )
-
-                MainTab.HISTORY.name -> HistoryScreen(
-                    uiState = uiState,
-                    onQueryChange = onHistoryQueryChange,
-                    onSelectDateFilter = onSelectHistoryDateFilter,
-                    onSelectTypeFilter = onSelectHistoryTypeFilter,
-                    onSelectSimFilter = onSelectHistorySimFilter,
-                    onRecordClick = { record ->
-                        onOpenContactForRecord(record)
-                        selectedTab = MainTab.CONTACTS
-                    },
-                    onRequestPermission = onRequestPermission,
-                    onOpenAppSettings = onOpenAppSettings,
-                    onSyncNow = onSyncNow,
-                )
-
-                MainTab.CONTACTS.name -> ContactsScreen(
-                    uiState = uiState,
-                    onQueryChange = onContactsQueryChange,
-                    onSelectSort = onSelectContactsSortOption,
-                    onSelectProfile = onSelectContactProfile,
-                    onRequestContactsPermission = onRequestContactsPermission,
-                    onRefreshContacts = onRefreshContacts,
-                )
-
-                MainTab.INSIGHTS.name -> InsightsScreen(
-                    uiState = uiState,
-                    onSelectPeriod = onSelectAnalyticsPeriod,
-                )
+            } else {
+                Spacer(modifier = Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
             }
         }
     }

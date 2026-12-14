@@ -1,5 +1,6 @@
 package com.callscope.app.presentation.overview
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,26 +8,34 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.analytics.AnalyticsPeriod
 import com.callscope.app.presentation.components.CallBreakdownBar
 import com.callscope.app.presentation.components.CallRecordRowCard
 import com.callscope.app.presentation.components.CallScopeCard
+import com.callscope.app.presentation.components.CallySectionHeader
 import com.callscope.app.presentation.components.EmptyStateCard
 import com.callscope.app.presentation.components.ErrorStateCard
+import com.callscope.app.presentation.components.InitialsAvatar
 import com.callscope.app.presentation.components.LoadingStateCard
 import com.callscope.app.presentation.components.PermissionBannerCard
 import com.callscope.app.presentation.components.StatMetricTile
@@ -43,6 +52,7 @@ fun OverviewScreen(
     onOpenAppSettings: () -> Unit,
     onSyncNow: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenInsights: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val semanticColors = LocalSemanticCallColors.current
@@ -51,7 +61,7 @@ fun OverviewScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(CallScopeSpacing.lg),
+        contentPadding = PaddingValues(horizontal = CallScopeSpacing.lg, vertical = CallScopeSpacing.md),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
     ) {
         if (uiState.permissionState != CallLogPermissionState.GRANTED) {
@@ -68,7 +78,7 @@ fun OverviewScreen(
             item(key = "sync_progress") {
                 CallScopeCard {
                     Text(
-                        text = "Synchronizing (${uiState.activeTrigger?.label ?: "Active"})…",
+                        text = "Syncing with device call log (${uiState.activeTrigger?.label ?: "Active"})…",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -86,19 +96,45 @@ fun OverviewScreen(
             }
         }
 
-        item(key = "period_selector") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
-            ) {
-                AnalyticsPeriod.entries.forEach { period ->
-                    FilterChip(
-                        selected = uiState.selectedPeriod == period,
-                        onClick = { onSelectPeriod(period) },
-                        label = { Text(period.label) },
+        item(key = "overview_header_and_periods") {
+            Column(verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Your calls. Your patterns. Your insights.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (uiState.totalArchivedCount > 0) {
+                        Text(
+                            text = "${uiState.totalArchivedCount} archived",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                ) {
+                    AnalyticsPeriod.entries.forEach { period ->
+                        FilterChip(
+                            selected = uiState.selectedPeriod == period,
+                            onClick = { onSelectPeriod(period) },
+                            label = { Text(period.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -106,7 +142,7 @@ fun OverviewScreen(
         when {
             uiState.isSyncing && uiState.archivedRecords.isEmpty() -> {
                 item(key = "loading_initial") {
-                    LoadingStateCard(message = "Importing call history into local archive…")
+                    LoadingStateCard(message = "Importing call history into CALLY's local archive…")
                 }
             }
 
@@ -115,9 +151,9 @@ fun OverviewScreen(
                     EmptyStateCard(
                         title = "No archived calls yet",
                         message = if (uiState.permissionState == CallLogPermissionState.GRANTED) {
-                            "Run a sync to copy your device call history into CallScope's local archive."
+                            "Run a sync to copy your device call history into CALLY's local archive."
                         } else {
-                            "Grant READ_CALL_LOG access above to begin archiving cellular call history."
+                            "Grant READ_CALL_LOG access above so CALLY can analyze your cellular call activity locally."
                         },
                         actionLabel = if (uiState.permissionState == CallLogPermissionState.GRANTED) "Sync Now" else null,
                         onAction = if (uiState.permissionState == CallLogPermissionState.GRANTED) onSyncNow else null,
@@ -129,78 +165,149 @@ fun OverviewScreen(
                 val breakdown = analytics.breakdown
                 val comparison = analytics.comparison
 
-                item(key = "overview_kpis") {
-                    CallScopeCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                // Hero anchor card: distinct visual hierarchy over uniform stat grids
+                item(key = "overview_hero") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = semanticColors.heroContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(CallScopeSpacing.xl),
+                            verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
                         ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "TALK TIME • ${analytics.period.label.uppercase()}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = semanticColors.heroOnContainer.copy(alpha = 0.78f),
+                                )
+                                comparison?.durationDeltaPercent?.let { delta ->
+                                    val sign = if (delta >= 0) "+" else ""
+                                    Surface(
+                                        shape = MaterialTheme.shapes.extraSmall,
+                                        color = semanticColors.heroOnContainer.copy(alpha = 0.14f),
+                                    ) {
+                                        Text(
+                                            text = "$sign$delta% vs prev",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = semanticColors.heroOnContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        )
+                                    }
+                                }
+                            }
+
                             Text(
-                                text = "Period Summary (${analytics.period.label})",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                text = "${uiState.totalArchivedCount} archived",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
-                        ) {
-                            val callsDelta = comparison?.callCountDeltaPercent?.let { delta ->
-                                val sign = if (delta >= 0) "+" else ""
-                                "$sign$delta% vs prev"
-                            } ?: "${breakdown.completedCalls} completed"
-                            StatMetricTile(
-                                label = "Total Calls",
-                                value = breakdown.totalCalls.toString(),
-                                supportingText = callsDelta,
-                                modifier = Modifier.weight(1f),
+                                text = DurationFormatter.formatSeconds(breakdown.totalDurationSeconds),
+                                style = MaterialTheme.typography.displayMedium,
+                                color = semanticColors.heroOnContainer,
                             )
 
-                            val durationDelta = comparison?.durationDeltaPercent?.let { delta ->
-                                val sign = if (delta >= 0) "+" else ""
-                                "$sign$delta% vs prev"
-                            } ?: "Completed calls only"
-                            StatMetricTile(
-                                label = "Talk Time",
-                                value = DurationFormatter.formatSeconds(breakdown.totalDurationSeconds),
-                                supportingText = durationDelta,
-                                accentColor = semanticColors.incoming,
-                                modifier = Modifier.weight(1f),
+                            HorizontalDivider(
+                                color = semanticColors.heroOnContainer.copy(alpha = 0.16f),
                             )
-                        }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
-                        ) {
-                            StatMetricTile(
-                                label = "Avg Completed",
-                                value = DurationFormatter.formatSeconds(breakdown.averageCompletedDurationSeconds),
-                                supportingText = "Longest ${DurationFormatter.formatSeconds(breakdown.longestCallSeconds)}",
-                                accentColor = semanticColors.outgoing,
-                                modifier = Modifier.weight(1f),
-                            )
-                            StatMetricTile(
-                                label = "Missed / Unans. Out",
-                                value = "${breakdown.missedCount} / ${breakdown.outgoingAttemptedCount}",
-                                supportingText = "${breakdown.outgoingCompletedCount} connected out",
-                                accentColor = semanticColors.missed,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Total Calls",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = semanticColors.heroOnContainer.copy(alpha = 0.72f),
+                                    )
+                                    val callDeltaSuffix = comparison?.callCountDeltaPercent?.let { d ->
+                                        val s = if (d >= 0) "+" else ""
+                                        " ($s$d%)"
+                                    }.orEmpty()
+                                    Text(
+                                        text = "${breakdown.totalCalls}$callDeltaSuffix",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = semanticColors.heroOnContainer,
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Avg Call",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = semanticColors.heroOnContainer.copy(alpha = 0.72f),
+                                    )
+                                    Text(
+                                        text = DurationFormatter.formatSeconds(breakdown.averageCompletedDurationSeconds),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = semanticColors.heroOnContainer,
+                                    )
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = "Longest",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = semanticColors.heroOnContainer.copy(alpha = 0.72f),
+                                    )
+                                    Text(
+                                        text = DurationFormatter.formatSeconds(breakdown.longestCallSeconds),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = semanticColors.heroOnContainer,
+                                    )
+                                }
+                            }
                         }
+                    }
+                }
+
+                // Compact 3-way direction strip (unboxed contrast vs hero)
+                item(key = "overview_direction_strip") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                    ) {
+                        StatMetricTile(
+                            label = "Incoming",
+                            value = breakdown.incomingTotalCount.toString(),
+                            supportingText = "${breakdown.incomingCompletedCount} answered",
+                            accentColor = semanticColors.incoming,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        StatMetricTile(
+                            label = "Outgoing",
+                            value = breakdown.outgoingCompletedCount.toString(),
+                            supportingText = "${breakdown.outgoingAttemptedCount} unans.",
+                            accentColor = semanticColors.outgoing,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        StatMetricTile(
+                            label = "Missed",
+                            value = breakdown.missedCount.toString(),
+                            supportingText = if (breakdown.rejectedCount + breakdown.blockedCount > 0) {
+                                "${breakdown.rejectedCount + breakdown.blockedCount} rej/blk"
+                            } else {
+                                "Not answered"
+                            },
+                            accentColor = semanticColors.missed,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
 
                 item(key = "overview_breakdown") {
                     CallScopeCard {
                         Text(
-                            text = "Call Direction & Outcome",
+                            text = "Call Outcomes",
                             style = MaterialTheme.typography.titleMedium,
                         )
                         CallBreakdownBar(breakdown = breakdown)
@@ -209,48 +316,20 @@ fun OverviewScreen(
 
                 item(key = "overview_weekly_trend") {
                     CallScopeCard {
-                        Text(
-                            text = "Weekly Call Volume",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        TrendBarChart(buckets = analytics.weeklyTrends)
-                    }
-                }
-
-                if (analytics.topContactsByDuration.isNotEmpty() || analytics.topContactsByCount.isNotEmpty()) {
-                    item(key = "overview_top_contacts") {
-                        CallScopeCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
-                                text = "Most Active (${analytics.period.label})",
+                                text = "Weekly Call Cadence",
                                 style = MaterialTheme.typography.titleMedium,
                             )
-                            val topItems = analytics.topContactsByCount.take(5)
-                            topItems.forEach { metric ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = metric.displayName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                        Text(
-                                            text = "${metric.callCount} call(s) • ${metric.completedCount} completed",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Text(
-                                        text = DurationFormatter.formatSeconds(metric.totalDurationSeconds),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
+                            TextButton(onClick = onOpenInsights) {
+                                Text("Deep Insights")
                             }
                         }
+                        TrendBarChart(buckets = analytics.weeklyTrends)
                     }
                 }
 
@@ -290,20 +369,60 @@ fun OverviewScreen(
                     }
                 }
 
-                item(key = "recent_header") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Recent Calls",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        OutlinedButton(onClick = onOpenHistory) {
-                            Text("View All")
+                if (analytics.topContactsByCount.isNotEmpty()) {
+                    item(key = "overview_top_contacts") {
+                        CallScopeCard {
+                            Text(
+                                text = "Most Active (${analytics.period.label})",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            analytics.topContactsByCount.take(5).forEachIndexed { idx, metric ->
+                                if (idx > 0) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    InitialsAvatar(
+                                        displayName = metric.displayName,
+                                        isResolvedContact = metric.hasContactName,
+                                        size = 36.dp,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = metric.displayName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${metric.callCount} call(s) • ${metric.completedCount} completed",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Text(
+                                        text = DurationFormatter.formatSeconds(metric.totalDurationSeconds),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
                         }
                     }
+                }
+
+                item(key = "recent_header") {
+                    CallySectionHeader(
+                        title = "Recent Activity",
+                        actionLabel = "View All",
+                        onAction = onOpenHistory,
+                    )
                 }
 
                 items(

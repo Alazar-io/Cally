@@ -15,10 +15,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,8 +35,10 @@ import com.callscope.app.domain.contacts.ContactProfileSummary
 import com.callscope.app.domain.contacts.ContactSortOption
 import com.callscope.app.presentation.components.CallRecordRowCard
 import com.callscope.app.presentation.components.CallScopeCard
+import com.callscope.app.presentation.components.CallySectionHeader
 import com.callscope.app.presentation.components.EmptyStateCard
 import com.callscope.app.presentation.components.ErrorStateCard
+import com.callscope.app.presentation.components.InitialsAvatar
 import com.callscope.app.presentation.components.StatMetricTile
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.theme.CallScopeSpacing
@@ -60,6 +64,7 @@ fun ContactsScreen(
         ContactDetailView(
             profile = selected,
             maskNumbers = uiState.maskNumbers,
+            simLabelsByAccountId = uiState.simInventory.labelsByAccountId,
             onBack = { onSelectProfile(null) },
             modifier = modifier,
         )
@@ -68,18 +73,18 @@ fun ContactsScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(CallScopeSpacing.lg),
+        contentPadding = PaddingValues(horizontal = CallScopeSpacing.lg, vertical = CallScopeSpacing.md),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
     ) {
         if (!uiState.contactsPermissionGranted) {
             item(key = "contacts_permission_card") {
-                CallScopeCard {
+                CallScopeCard(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)) {
                     Text(
-                        text = "Associate multiple phone numbers per contact",
+                        text = "Unify multi-number contacts",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Grant READ_CONTACTS so CallScope can resolve current contact names and combine mobile, work, and home numbers under one profile. Denied access never breaks call history.",
+                        text = "Grant READ_CONTACTS so CALLY can combine mobile, work, and home numbers under one person. Call history remains fully usable without it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -100,6 +105,7 @@ fun ContactsScreen(
                             Text(
                                 text = "Contacts Linked",
                                 style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
                             )
                             Text(
                                 text = "${uiState.contactDirectory.namesByLookupKey.size} contacts across ${uiState.contactDirectory.lookupKeyByNumberKey.size} phone numbers",
@@ -135,7 +141,7 @@ fun ContactsScreen(
             item(key = "contacts_empty") {
                 EmptyStateCard(
                     title = "No archived calls yet",
-                    message = "Once call records are archived, contacts and per-person statistics will appear here.",
+                    message = "Once call records are archived, CALLY will show per-person statistics and grouped call timelines here.",
                 )
             }
         } else {
@@ -145,6 +151,11 @@ fun ContactsScreen(
                     onValueChange = onQueryChange,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    ),
                     placeholder = { Text("Search contacts or numbers") },
                     trailingIcon = {
                         if (uiState.contactsQuery.isNotEmpty()) {
@@ -168,6 +179,10 @@ fun ContactsScreen(
                             selected = uiState.contactsSortOption == option,
                             onClick = { onSelectSort(option) },
                             label = { Text(option.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
                         )
                     }
                 }
@@ -183,6 +198,13 @@ fun ContactsScreen(
                     )
                 }
             } else {
+                item(key = "contacts_count") {
+                    Text(
+                        text = "${uiState.contactProfiles.size} contact(s) & callers",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 items(
                     items = uiState.contactProfiles,
                     key = { profile -> profile.contactKey },
@@ -207,45 +229,61 @@ private fun ContactSummaryRow(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(CallScopeSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = CallScopeSpacing.md, vertical = CallScopeSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            InitialsAvatar(
+                displayName = profile.displayName,
+                isResolvedContact = profile.isResolvedContact,
+                size = 42.dp,
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = profile.displayName,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val numbersSummary = if (profile.associatedNumbersDisplay.size > 1) {
+                    "${profile.associatedNumbersDisplay.size} numbers • ${profile.associatedNumbersDisplay.first()}"
+                } else {
+                    profile.associatedNumbersDisplay.firstOrNull() ?: "Unknown / Withheld"
+                }
                 Text(
-                    text = DurationFormatter.formatSeconds(profile.totalDurationSeconds),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    text = numbersSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            val numbersSummary = if (profile.associatedNumbersDisplay.size > 1) {
-                "${profile.associatedNumbersDisplay.size} numbers (${profile.associatedNumbersDisplay.first()})"
-            } else {
-                profile.associatedNumbersDisplay.firstOrNull() ?: "Unknown / Withheld"
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = DurationFormatter.formatSeconds(profile.totalDurationSeconds),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "${profile.totalCalls} ${if (profile.totalCalls == 1) "call" else "calls"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Text(
-                text = "$numbersSummary • ${profile.totalCalls} call(s) (${profile.completedCalls} completed)",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -254,6 +292,7 @@ private fun ContactSummaryRow(
 private fun ContactDetailView(
     profile: ContactProfileSummary,
     maskNumbers: Boolean,
+    simLabelsByAccountId: Map<String, String>,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -261,40 +300,57 @@ private fun ContactDetailView(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(CallScopeSpacing.lg),
+        contentPadding = PaddingValues(horizontal = CallScopeSpacing.lg, vertical = CallScopeSpacing.md),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
     ) {
         item(key = "detail_header") {
             CallScopeCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    InitialsAvatar(
+                        displayName = profile.displayName,
+                        isResolvedContact = profile.isResolvedContact,
+                        size = 52.dp,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(
                             text = profile.displayName,
                             style = MaterialTheme.typography.headlineSmall,
                         )
-                        Text(
-                            text = profile.associatedNumbersDisplay.joinToString(", "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            profile.associatedNumbersDisplay.forEach { number ->
+                                Surface(
+                                    shape = MaterialTheme.shapes.extraSmall,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                ) {
+                                    Text(
+                                        text = number,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                     TextButton(onClick = onBack) {
-                        Text("All Contacts")
+                        Text("Back")
                     }
                 }
             }
         }
 
         item(key = "detail_stats") {
-            CallScopeCard {
-                Text(
-                    text = "Contact Statistics",
-                    style = MaterialTheme.typography.titleMedium,
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
@@ -303,6 +359,7 @@ private fun ContactDetailView(
                         label = "Total Calls",
                         value = profile.totalCalls.toString(),
                         supportingText = "${profile.completedCalls} completed",
+                        containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.weight(1f),
                     )
                     StatMetricTile(
@@ -310,6 +367,7 @@ private fun ContactDetailView(
                         value = DurationFormatter.formatSeconds(profile.totalDurationSeconds),
                         supportingText = "Avg ${DurationFormatter.formatSeconds(profile.averageCompletedDurationSeconds)}",
                         accentColor = semanticColors.incoming,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -321,13 +379,15 @@ private fun ContactDetailView(
                         label = "Longest Call",
                         value = DurationFormatter.formatSeconds(profile.longestCallSeconds),
                         accentColor = semanticColors.outgoing,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.weight(1f),
                     )
                     StatMetricTile(
                         label = "In / Out / Missed",
                         value = "${profile.incomingCount} / ${profile.outgoingCompletedCount} / ${profile.missedCount}",
-                        supportingText = if (profile.outgoingAttemptedCount > 0) "${profile.outgoingAttemptedCount} unanswered out" else null,
+                        supportingText = if (profile.outgoingAttemptedCount > 0) "${profile.outgoingAttemptedCount} unans. out" else null,
                         accentColor = semanticColors.missed,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -335,9 +395,9 @@ private fun ContactDetailView(
         }
 
         item(key = "detail_calls_header") {
-            Text(
-                text = "Call Timeline (${profile.calls.size})",
-                style = MaterialTheme.typography.titleMedium,
+            CallySectionHeader(
+                title = "Call Timeline",
+                subtitle = "${profile.calls.size} recorded interaction(s)",
             )
         }
 
@@ -348,6 +408,7 @@ private fun ContactDetailView(
             CallRecordRowCard(
                 record = call,
                 maskNumbers = maskNumbers,
+                simLabel = call.phoneAccountId?.let { simLabelsByAccountId[it] },
             )
         }
     }

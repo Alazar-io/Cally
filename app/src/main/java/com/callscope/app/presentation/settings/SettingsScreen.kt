@@ -13,6 +13,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,10 +28,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.callscope.app.BuildConfig
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.domain.backup.RestoreMode
 import com.callscope.app.domain.model.ImportStatus
 import com.callscope.app.presentation.components.CallScopeCard
+import com.callscope.app.presentation.components.CallyLauncherPreviewBadge
+import com.callscope.app.presentation.components.CallySectionHeader
 import com.callscope.app.presentation.components.PermissionBannerCard
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.theme.CallScopeSpacing
@@ -67,7 +74,7 @@ fun SettingsScreen(
             title = { Text("Sensitive Data Warning") },
             text = {
                 Text(
-                    "Exported backup files contain unencrypted private call history " +
+                    "Exported CALLY backup files contain unencrypted private call history " +
                         "(phone numbers, timestamps, durations, and cached names). " +
                         "Never upload or share backups publicly, and delete copies when no longer needed."
                 )
@@ -176,9 +183,43 @@ fun SettingsScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(CallScopeSpacing.lg),
+        contentPadding = PaddingValues(horizontal = CallScopeSpacing.lg, vertical = CallScopeSpacing.md),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
     ) {
+        item(key = "brand_about_card") {
+            CallScopeCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CallyLauncherPreviewBadge(size = 54.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "CALLY",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.6.sp,
+                            ),
+                        )
+                        Text(
+                            text = "Your calls. Your patterns. Your insights.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "Version ${BuildConfig.VERSION_NAME} • Private & Offline-First",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+
         if (uiState.permissionState != CallLogPermissionState.GRANTED) {
             item(key = "settings_permission") {
                 PermissionBannerCard(
@@ -189,14 +230,19 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "section_appearance") {
+            CallySectionHeader(title = "Appearance & Privacy")
+        }
+
         item(key = "appearance_card") {
             CallScopeCard {
                 Text(
-                    text = "Appearance",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "Theme Mode",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "Choose how CallScope adapts to light and dark themes.",
+                    text = "Choose how CALLY adapts to Light, Deep Midnight Navy Dark, or your system theme.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -211,6 +257,10 @@ fun SettingsScreen(
                             selected = uiState.themeMode == mode,
                             onClick = { onThemeModeChange(mode) },
                             label = { Text(mode.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
                         )
                     }
                 }
@@ -219,10 +269,6 @@ fun SettingsScreen(
 
         item(key = "privacy_card") {
             CallScopeCard {
-                Text(
-                    text = "Privacy",
-                    style = MaterialTheme.typography.titleMedium,
-                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -231,7 +277,8 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Mask phone numbers",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             text = "Hide middle digits when displaying uncached numbers.",
@@ -247,16 +294,17 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "section_sync") {
+            CallySectionHeader(title = "Call Log Synchronization")
+        }
+
         item(key = "sync_card") {
             val syncStatus = uiState.syncStatus
             CallScopeCard {
                 Text(
-                    text = "Synchronization",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                Text(
-                    text = "Archived in Room: ${uiState.totalArchivedCount} record(s)",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "Archived locally: ${uiState.totalArchivedCount} record(s)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 val statusLabel = when {
                     uiState.isSyncing -> "Syncing (${uiState.activeTrigger?.label ?: "Active"})…"
@@ -335,16 +383,20 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "section_data_sim") {
+            CallySectionHeader(title = "Dual-SIM & Data Management")
+        }
+
         item(key = "dual_sim_card") {
             CallScopeCard {
                 Text(
                     text = "Dual-SIM Identification",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 val simInv = uiState.simInventory
                 Text(
-                    text = "Observed phone account IDs: ${simInv.distinctObservedAccountCount} • " +
-                        "Identified labels: ${simInv.accounts.size}",
+                    text = "Observed account IDs: ${simInv.distinctObservedAccountCount} • Identified labels: ${simInv.accounts.size}",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 if (simInv.recordsMissingSimMetadata > 0) {
@@ -375,10 +427,11 @@ fun SettingsScreen(
             CallScopeCard {
                 Text(
                     text = "Local Backup & Restore",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "Export or restore a versioned JSON archive locally on this device. Backups include SHA-256 integrity checks and never upload to any server.",
+                    text = "Export or restore a versioned JSON archive locally on this device. Backups include SHA-256 integrity checks and never leave your phone automatically.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -417,11 +470,16 @@ fun SettingsScreen(
         }
 
         uiState.diagnostics?.let { diagnostics ->
+            item(key = "section_diagnostics") {
+                CallySectionHeader(title = "Device & Permissions")
+            }
+
             item(key = "diagnostics_card") {
                 CallScopeCard {
                     Text(
                         text = "Device & Install Diagnostics",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         text = "Device: ${diagnostics.manufacturer} ${diagnostics.model}",
@@ -436,6 +494,9 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    OutlinedButton(onClick = onOpenAppSettings) {
+                        Text("Manage System Permissions")
+                    }
                 }
             }
         }
