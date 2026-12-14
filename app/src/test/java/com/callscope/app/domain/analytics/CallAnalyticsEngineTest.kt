@@ -169,9 +169,9 @@ class CallAnalyticsEngineTest {
         // Mon Dec 14, 2026 (W51)
         val now = epoch(2026, 12, 14, 20)
         val records = listOf(
-            call(1, epoch(2026, 12, 14, 10), CallTypeKind.Incoming, 600L), // W51 Mon: 10m in
-            call(2, epoch(2026, 12, 14, 15), CallTypeKind.Outgoing, 1200L), // W51 Mon: 20m out
-            call(3, epoch(2026, 12, 14, 16), CallTypeKind.Outgoing, 0L), // unanswered out
+            call(1, epoch(2026, 12, 14, 10), CallTypeKind.Incoming, 600L, rawNumber = "+14155550101", cachedName = "Maya"), // W51 Mon: 10m in
+            call(2, epoch(2026, 12, 14, 15), CallTypeKind.Outgoing, 1200L, rawNumber = "+14155550202", cachedName = "Daniel"), // W51 Mon: 20m out
+            call(3, epoch(2026, 12, 14, 16), CallTypeKind.Outgoing, 0L, rawNumber = "+14155550202", cachedName = "Daniel"), // unanswered out
             call(4, epoch(2026, 12, 10, 12), CallTypeKind.Incoming, 700L), // W50 Thu
             call(5, epoch(2026, 12, 3, 12), CallTypeKind.Outgoing, 1400L), // W49 Thu
         )
@@ -188,5 +188,15 @@ class CallAnalyticsEngineTest {
         assertEquals(1, current.incomingCount)
         assertEquals(2, current.outgoingCount)
         assertTrue(current.previousWeeksAverageDurationSeconds > 0L)
+
+        // Verify per-day & per-week top contact ranking and exact durations
+        val monday = current.dailyBuckets.first()
+        assertEquals(600L, monday.incomingDurationSeconds)
+        assertEquals(1200L, monday.outgoingDurationSeconds)
+        assertEquals(3, monday.records.size)
+        assertEquals("Daniel", monday.topContacts.first().displayName)
+        assertEquals(1200L, monday.topContacts.first().totalDurationSeconds)
+        assertEquals("Daniel", current.topContacts.first().displayName)
+        assertEquals("Maya", current.topContacts[1].displayName)
     }
 }

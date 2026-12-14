@@ -240,6 +240,10 @@ class CallArchiveViewModel(
             CallAnalyticsEngine.computeWeeklyReports(
                 records = resolvedRecords,
                 nowEpochMs = now,
+                maskNumbersForTopList = params.maskNumbers,
+                contactKeySelector = { rec ->
+                    ContactAnalyticsEngine.resolveContactIdentity(rec, directory, params.maskNumbers)
+                },
             )
         } else {
             emptyList()

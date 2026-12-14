@@ -164,8 +164,38 @@ class CallyUiRenderTest {
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             CallySectionHeader(title = "Weekly Report")
-                            WeeklyWellbeingSection(reports = sampleState.weeklyReports)
+                            WeeklyWellbeingSection(
+                                reports = sampleState.weeklyReports,
+                                maskNumbers = sampleState.maskNumbers,
+                                simLabelsByAccountId = sampleState.simInventory.labelsByAccountId,
+                                initialSelectedDayIndex = 0,
+                            )
                         }
+                    }
+                }
+            }
+
+            captureComposeScreen(
+                scenario = scenario,
+                outFile = File(outDir, "cally_weekly_detail_dark.png"),
+            ) {
+                CallScopeTheme(themeMode = ThemeMode.DARK) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        com.callscope.app.presentation.components.WeeklyDetailSheetContent(
+                            reports = sampleState.weeklyReports,
+                            selectedWeekIndex = sampleState.weeklyReports.lastIndex,
+                            selectedDayIndex = null,
+                            maskNumbers = sampleState.maskNumbers,
+                            simLabelsByAccountId = sampleState.simInventory.labelsByAccountId,
+                            onSelectWeek = {},
+                            onSelectDay = {},
+                            onOpenContact = null,
+                            onClose = {},
+                            modifier = Modifier.padding(top = 24.dp),
+                        )
                     }
                 }
             }
@@ -217,6 +247,7 @@ class CallyUiRenderTest {
             "cally_insights_calendar_dark.png",
             "cally_settings.png",
             "cally_weekly_wellbeing_dark.png",
+            "cally_weekly_detail_dark.png",
             "cally_pattern_explorer_light.png",
         )
         for (name in expectedFiles) {
@@ -494,6 +525,8 @@ class CallyUiRenderTest {
             records = records,
             nowEpochMs = nowMs,
             zoneId = zone,
+            maskNumbersForTopList = true,
+            contactKeySelector = { ContactAnalyticsEngine.resolveContactIdentity(it, directory, true) },
         )
 
         return CallArchiveUiState(

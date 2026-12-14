@@ -1,5 +1,6 @@
 package com.callscope.app.domain.analytics
 
+import com.callscope.app.domain.model.ArchivedCallRecord
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -91,6 +92,13 @@ data class WeeklyDayBucket(
     val shortDayName: String,
     val callCount: Int,
     val totalDurationSeconds: Long,
+    val incomingCount: Int = 0,
+    val outgoingCount: Int = 0,
+    val missedCount: Int = 0,
+    val incomingDurationSeconds: Long = 0L,
+    val outgoingDurationSeconds: Long = 0L,
+    val topContacts: List<TopContactMetric> = emptyList(),
+    val records: List<ArchivedCallRecord> = emptyList(),
 )
 
 data class WeeklyReportSnapshot(
@@ -107,4 +115,5 @@ data class WeeklyReportSnapshot(
     val outgoingCount: Int,
     val missedCount: Int,
     val previousWeeksAverageDurationSeconds: Long,
+    val topContacts: List<TopContactMetric> = emptyList(),
 )

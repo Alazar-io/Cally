@@ -51,6 +51,7 @@ fun OverviewScreen(
     onSyncNow: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenInsights: () -> Unit = {},
+    onOpenContact: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val semanticColors = LocalSemanticCallColors.current
@@ -312,7 +313,12 @@ fun OverviewScreen(
                         )
                     }
                     item(key = "overview_weekly_report") {
-                        WeeklyWellbeingSection(reports = uiState.weeklyReports)
+                        WeeklyWellbeingSection(
+                            reports = uiState.weeklyReports,
+                            maskNumbers = uiState.maskNumbers,
+                            simLabelsByAccountId = uiState.simInventory.labelsByAccountId,
+                            onOpenContact = onOpenContact,
+                        )
                     }
                 }
 

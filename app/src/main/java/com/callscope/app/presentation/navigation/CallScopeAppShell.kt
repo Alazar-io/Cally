@@ -202,6 +202,10 @@ fun CallScopeAppShell(
                             onSyncNow = onSyncNow,
                             onOpenHistory = { selectedTab = MainTab.HISTORY },
                             onOpenInsights = { selectedTab = MainTab.INSIGHTS },
+                            onOpenContact = { key ->
+                                onSelectContactProfile(key)
+                                selectedTab = MainTab.CONTACTS
+                            },
                         )
 
                         MainTab.HISTORY.name -> HistoryScreen(

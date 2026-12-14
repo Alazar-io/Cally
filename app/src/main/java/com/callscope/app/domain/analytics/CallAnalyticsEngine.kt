@@ -33,6 +33,8 @@ object CallAnalyticsEngine {
         nowEpochMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
         weeksCount: Int = 4,
+        maskNumbersForTopList: Boolean = true,
+        contactKeySelector: ((ArchivedCallRecord) -> ContactGroupIdentity)? = null,
     ): List<WeeklyReportSnapshot> {
         val today = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
         val currentWeekMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -50,8 +52,30 @@ object CallAnalyticsEngine {
 
             val dailyBuckets = (0L..6L).map { d ->
                 val date = monday.plusDays(d)
-                val dayRecords = if (date.isAfter(today)) emptyList() else byDate[date].orEmpty()
-                val duration = dayRecords.filter { isCompletedConversation(it) }.sumOf { it.durationSeconds }
+                val dayRecords = if (date.isAfter(today)) {
+                    emptyList()
+                } else {
+                    byDate[date].orEmpty().sortedByDescending { it.dateEpochMs }
+                }
+                val dayBreakdown = computeBreakdown(dayRecords)
+                val dayInDuration = dayRecords
+                    .filter { it.callType == CallTypeKind.Incoming && it.durationSeconds > 0L }
+                    .sumOf { it.durationSeconds }
+                val dayOutDuration = dayRecords
+                    .filter { it.callType == CallTypeKind.Outgoing && it.durationSeconds > 0L }
+                    .sumOf { it.durationSeconds }
+                val dayTopContacts = if (dayRecords.isNotEmpty()) {
+                    buildTopContacts(
+                        records = dayRecords,
+                        maskNumbersForTopList = maskNumbersForTopList,
+                        contactKeySelector = contactKeySelector,
+                    ).sortedWith(
+                        compareByDescending<TopContactMetric> { it.totalDurationSeconds }
+                            .thenByDescending { it.callCount },
+                    )
+                } else {
+                    emptyList()
+                }
                 val shortName = date.dayOfWeek.name.take(3).lowercase(Locale.US)
                     .replaceFirstChar { it.titlecase(Locale.US) }
                 WeeklyDayBucket(
@@ -59,13 +83,18 @@ object CallAnalyticsEngine {
                     letterLabel = shortName.take(1),
                     shortDayName = shortName,
                     callCount = dayRecords.size,
-                    totalDurationSeconds = duration,
+                    totalDurationSeconds = dayBreakdown.totalDurationSeconds,
+                    incomingCount = dayBreakdown.incomingTotalCount,
+                    outgoingCount = dayBreakdown.outgoingTotalCount,
+                    missedCount = dayBreakdown.missedCount,
+                    incomingDurationSeconds = dayInDuration,
+                    outgoingDurationSeconds = dayOutDuration,
+                    topContacts = dayTopContacts,
+                    records = dayRecords,
                 )
             }
 
-            val weekRecords = dailyBuckets.flatMap { bucket ->
-                if (bucket.date.isAfter(today)) emptyList() else byDate[bucket.date].orEmpty()
-            }
+            val weekRecords = dailyBuckets.flatMap { it.records }
             val breakdown = computeBreakdown(weekRecords)
             val incomingDuration = weekRecords
                 .filter { it.callType == CallTypeKind.Incoming && it.durationSeconds > 0L }
@@ -73,6 +102,18 @@ object CallAnalyticsEngine {
             val outgoingDuration = weekRecords
                 .filter { it.callType == CallTypeKind.Outgoing && it.durationSeconds > 0L }
                 .sumOf { it.durationSeconds }
+            val weekTopContacts = if (weekRecords.isNotEmpty()) {
+                buildTopContacts(
+                    records = weekRecords,
+                    maskNumbersForTopList = maskNumbersForTopList,
+                    contactKeySelector = contactKeySelector,
+                ).sortedWith(
+                    compareByDescending<TopContactMetric> { it.totalDurationSeconds }
+                        .thenByDescending { it.callCount },
+                )
+            } else {
+                emptyList()
+            }
             val elapsedDays = if (monday == currentWeekMonday) {
                 today.dayOfWeek.value.coerceIn(1, 7)
             } else {
@@ -94,6 +135,7 @@ object CallAnalyticsEngine {
                 outgoingCount = breakdown.outgoingTotalCount,
                 missedCount = breakdown.missedCount,
                 previousWeeksAverageDurationSeconds = 0L,
+                topContacts = weekTopContacts,
             )
         }
 
