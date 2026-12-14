@@ -343,10 +343,10 @@ class CallyUiRenderTest {
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        // Top half: Light launcher surface (#F5F6FA), Bottom half: True OLED Dark (#000000)
-        paint.color = Color.parseColor("#F5F6FA")
+        // Top half: Light launcher surface (#F4F7F4), Bottom half: Dark Midnight Navy (#081B32)
+        paint.color = Color.parseColor("#F4F7F4")
         canvas.drawRect(0f, 0f, w.toFloat(), h / 2f, paint)
-        paint.color = Color.parseColor("#000000")
+        paint.color = Color.parseColor("#081B32")
         canvas.drawRect(0f, h / 2f, w.toFloat(), h.toFloat(), paint)
 
         val adaptive = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)!!
@@ -362,9 +362,9 @@ class CallyUiRenderTest {
         drawMaskedDrawable(canvas, adaptive, 120, 680, 260, roundedCornerPx = 68f)
         drawMaskedDrawable(canvas, adaptive, 430, 680, 260, roundedCornerPx = 130f)
 
-        val tintedCircleBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1E2129") }
+        val tintedCircleBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#193A3C") }
         canvas.drawCircle(832f, 810f, 110f, tintedCircleBg)
-        mono.setTint(Color.parseColor("#5C8DFF"))
+        mono.setTint(Color.parseColor("#A9C9FF"))
         mono.setBounds(722, 700, 942, 920)
         mono.draw(canvas)
 
@@ -372,9 +372,9 @@ class CallyUiRenderTest {
             textSize = 36f
             textAlign = Paint.Align.CENTER
         }
-        textPaint.color = Color.parseColor("#111318")
+        textPaint.color = Color.parseColor("#172B2B")
         canvas.drawText("LIGHT LAUNCHER (SQUIRCLE / CIRCLE / 48DP)", w / 2f, 80f, textPaint)
-        textPaint.color = Color.parseColor("#9CA3AF")
+        textPaint.color = Color.parseColor("#B8DCD5")
         canvas.drawText("DARK LAUNCHER & MONOCHROME THEMED", w / 2f, 600f, textPaint)
 
         FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }

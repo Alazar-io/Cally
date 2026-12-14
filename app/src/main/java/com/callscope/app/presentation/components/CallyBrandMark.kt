@@ -40,9 +40,10 @@ fun CallyEmblem(
     size: Dp = 28.dp,
     onDarkBadge: Boolean = false,
 ) {
-    val arcColor = if (onDarkBadge) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurface
-    val midBarColor = if (onDarkBadge) Color(0xFF93B4FF) else MaterialTheme.colorScheme.primary
-    val peakBarColor = if (onDarkBadge) Color(0xFFFFFFFF) else MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+    val semantic = LocalSemanticCallColors.current
+    val arcColor = if (onDarkBadge) Color(0xFFF4F7FC) else MaterialTheme.colorScheme.primary
+    val midBarColor = if (onDarkBadge) Color(0xFF66C6B5) else semantic.incoming
+    val peakBarColor = if (onDarkBadge) Color(0xFFA9C9FF) else MaterialTheme.colorScheme.secondary
 
     Canvas(
         modifier = modifier
@@ -95,7 +96,7 @@ fun CallyEmblem(
 }
 
 /**
- * Squircle app-badge treatment matching the launcher background (#0B0E17 / #1D5EFF) for headers and About cards.
+ * Squircle app-badge treatment matching the launcher background (#075E63 / #081B32) for headers and About cards.
  */
 @Composable
 fun CallyLauncherPreviewBadge(
@@ -106,7 +107,7 @@ fun CallyLauncherPreviewBadge(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.27f))
-            .background(Color(0xFF0B0E17))
+            .background(Color(0xFF075E63))
             .semantics { contentDescription = "CALLY app icon" },
         contentAlignment = Alignment.Center,
     ) {
@@ -120,7 +121,7 @@ fun CallyLauncherPreviewBadge(
                 cubicTo(w * 0.44f, h * 0.68f, w * 0.68f, h * 0.37f, w, 0f)
                 close()
             }
-            drawPath(path = curve, color = Color(0xFF1D5EFF).copy(alpha = 0.32f))
+            drawPath(path = curve, color = Color(0xFF081B32).copy(alpha = 0.42f))
         }
         CallyEmblem(
             size = size * 0.64f,

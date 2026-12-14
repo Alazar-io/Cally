@@ -221,7 +221,12 @@ private fun PeriodSelectorPill(
         color = if (selected) {
             MaterialTheme.colorScheme.primary
         } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+            MaterialTheme.colorScheme.surface
+        },
+        border = if (selected) {
+            null
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
         },
     ) {
         Text(
@@ -538,17 +543,17 @@ private fun resolveTilePalette(
 
     return if (isDark) {
         when {
-            ratio <= 0.25f -> TilePalette(Color(0xFF121B33), Color(0xFFE6ECFF), Color(0xFF93B4FF), false)
-            ratio <= 0.50f -> TilePalette(Color(0xFF1B2D5C), Color(0xFFF8FAFC), Color(0xFFB3CAFF), false)
-            ratio <= 0.75f -> TilePalette(Color(0xFF2B4EA8), Color(0xFFFFFFFF), Color(0xFFDCE6FF), false)
-            else -> TilePalette(Color(0xFF4A7CFF), Color(0xFFFFFFFF), Color(0xFFFFFFFF), true)
+            ratio <= 0.25f -> TilePalette(Color(0xFF163A3E), Color(0xFFEAF2F5), Color(0xFF66C6B5), false)
+            ratio <= 0.50f -> TilePalette(Color(0xFF1A4B50), Color(0xFFF4F7FC), Color(0xFF8AD8CA), false)
+            ratio <= 0.75f -> TilePalette(Color(0xFF1F666B), Color(0xFFFFFFFF), Color(0xFFA9C9FF), false)
+            else -> TilePalette(Color(0xFF288985), Color(0xFFFFFFFF), Color(0xFFFFFFFF), true)
         }
     } else {
         when {
-            ratio <= 0.25f -> TilePalette(Color(0xFFEDF2FF), Color(0xFF111318), Color(0xFF1D5EFF), false)
-            ratio <= 0.50f -> TilePalette(Color(0xFFC7D8FF), Color(0xFF0A2463), Color(0xFF1D5EFF), false)
-            ratio <= 0.75f -> TilePalette(Color(0xFF6E9AFF), Color(0xFF06163D), Color(0xFF06163D), false)
-            else -> TilePalette(Color(0xFF1D5EFF), Color(0xFFFFFFFF), Color(0xFFE8EFFF), true)
+            ratio <= 0.25f -> TilePalette(Color(0xFFE0F0EC), Color(0xFF172B2B), Color(0xFF075E63), false)
+            ratio <= 0.50f -> TilePalette(Color(0xFFB8DCD5), Color(0xFF0A3032), Color(0xFF075E63), false)
+            ratio <= 0.75f -> TilePalette(Color(0xFF62B5AC), Color(0xFF062526), Color(0xFF042022), false)
+            else -> TilePalette(Color(0xFF075E63), Color(0xFFFFFFFF), Color(0xFFE0F4F1), true)
         }
     }
 }
@@ -557,9 +562,9 @@ private fun resolveTilePalette(
 private fun CalendarIntensityLegend(isDark: Boolean) {
     val semantic = LocalSemanticCallColors.current
     val swatches = if (isDark) {
-        listOf(Color(0xFF121B33), Color(0xFF1B2D5C), Color(0xFF2B4EA8), Color(0xFF4A7CFF))
+        listOf(Color(0xFF163A3E), Color(0xFF1A4B50), Color(0xFF1F666B), Color(0xFF288985))
     } else {
-        listOf(Color(0xFFEDF2FF), Color(0xFFC7D8FF), Color(0xFF6E9AFF), Color(0xFF1D5EFF))
+        listOf(Color(0xFFE0F0EC), Color(0xFFB8DCD5), Color(0xFF62B5AC), Color(0xFF075E63))
     }
 
     Row(
@@ -615,6 +620,7 @@ private fun SelectedDayDetailPanel(day: CalendarDaySummary) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
     ) {
         Column(
             modifier = Modifier

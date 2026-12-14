@@ -159,6 +159,10 @@ fun CallScopeAppShell(
                     }
                 },
             )
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            )
 
             val contentKey = if (showSettings) "settings" else selectedTab.name
             Box(
@@ -241,8 +245,8 @@ fun CallScopeAppShell(
 
             if (!showSettings) {
                 HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                 )
                 NavigationBar(
                     containerColor = MaterialTheme.colorScheme.surface,

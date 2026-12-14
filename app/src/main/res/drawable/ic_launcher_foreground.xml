@@ -8,18 +8,18 @@
     <path
         android:fillColor="#00000000"
         android:pathData="M66.3,37.7 A23,23 0 1,0 66.3,70.3"
-        android:strokeColor="#F8FAFC"
+        android:strokeColor="#F4F7FC"
         android:strokeLineCap="round"
         android:strokeWidth="8.2" />
 
     <!-- Rising 3-bar cadence inside the aperture: calls -> patterns -> insights -->
     <path
-        android:fillColor="#93B4FF"
+        android:fillColor="#66C6B5"
         android:pathData="M45,57a3,3 0 0,1 6,0v3a3,3 0 0,1 -6,0z" />
     <path
-        android:fillColor="#5C8DFF"
+        android:fillColor="#66C6B5"
         android:pathData="M55,51a3,3 0 0,1 6,0v9a3,3 0 0,1 -6,0z" />
     <path
-        android:fillColor="#FFFFFF"
+        android:fillColor="#A9C9FF"
         android:pathData="M65,45a3,3 0 0,1 6,0v15a3,3 0 0,1 -6,0z" />
 </vector>
