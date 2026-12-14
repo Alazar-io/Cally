@@ -20,8 +20,8 @@ import androidx.lifecycle.lifecycleScope
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.permissions.PermissionDiagnostics
 import com.callscope.app.data.sync.CallLogForegroundObserver
-import com.callscope.app.presentation.m1.CallArchiveScreen
 import com.callscope.app.presentation.m1.CallArchiveViewModel
+import com.callscope.app.presentation.navigation.CallScopeAppShell
 import com.callscope.app.presentation.theme.CallScopeTheme
 
 class MainActivity : ComponentActivity() {
@@ -31,6 +31,7 @@ class MainActivity : ComponentActivity() {
         CallArchiveViewModel.Factory(
             repository = app.callArchiveRepository,
             syncScheduler = app.syncScheduler,
+            themePreferences = app.themePreferences,
         )
     }
 
@@ -47,25 +48,25 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            CallScopeTheme {
-                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-                val context = LocalContext.current
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val context = LocalContext.current
 
-                val permissionLauncher = rememberLauncherForActivityResult(
-                    contract = ActivityResultContracts.RequestPermission(),
-                ) {
-                    syncPermissionAndObserver()
-                }
+            val permissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) {
+                syncPermissionAndObserver()
+            }
 
-                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                    syncPermissionAndObserver()
-                }
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                syncPermissionAndObserver()
+            }
 
-                LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-                    foregroundObserver.stop()
-                }
+            LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+                foregroundObserver.stop()
+            }
 
-                CallArchiveScreen(
+            CallScopeTheme(themeMode = uiState.themeMode) {
+                CallScopeAppShell(
                     uiState = uiState,
                     onRequestPermission = {
                         PermissionDiagnostics.markPermissionRequested(context)
@@ -87,6 +88,7 @@ class MainActivity : ComponentActivity() {
                         viewModel.fullRescan()
                     },
                     onToggleMaskNumbers = viewModel::toggleMaskNumbers,
+                    onThemeModeChange = viewModel::setThemeMode,
                 )
             }
         }

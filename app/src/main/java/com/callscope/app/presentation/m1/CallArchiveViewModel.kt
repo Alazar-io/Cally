@@ -7,13 +7,16 @@ import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.permissions.DeviceInstallDiagnostics
 import com.callscope.app.data.sync.SyncScheduler
 import com.callscope.app.domain.model.ArchivedCallRecord
-import com.callscope.app.domain.model.BackgroundSyncScheduleInfo
 import com.callscope.app.domain.model.BackgroundScheduleState
+import com.callscope.app.domain.model.BackgroundSyncScheduleInfo
 import com.callscope.app.domain.model.ImportResult
+import com.callscope.app.domain.model.ImportStatus
 import com.callscope.app.domain.model.SyncMode
 import com.callscope.app.domain.model.SyncStatusSnapshot
 import com.callscope.app.domain.model.SyncTrigger
 import com.callscope.app.domain.repository.CallArchiveRepository
+import com.callscope.app.presentation.theme.ThemeMode
+import com.callscope.app.presentation.theme.ThemePreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +31,7 @@ data class CallArchiveUiState(
     val isSyncing: Boolean = false,
     val activeTrigger: SyncTrigger? = null,
     val maskNumbers: Boolean = true,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val totalArchivedCount: Int = 0,
     val archivedRecords: List<ArchivedCallRecord> = emptyList(),
     val syncStatus: SyncStatusSnapshot? = null,
@@ -48,9 +52,16 @@ private data class ControlState(
     val errorMessage: String? = null,
 )
 
+private data class RepoObservedState(
+    val totalCount: Int,
+    val records: List<ArchivedCallRecord>,
+    val syncStatus: SyncStatusSnapshot?,
+)
+
 class CallArchiveViewModel(
     private val repository: CallArchiveRepository,
     private val syncScheduler: SyncScheduler,
+    private val themePreferences: ThemePreferences,
     private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
     private val foregroundCooldownMs: Long = DEFAULT_FOREGROUND_COOLDOWN_MS,
 ) : ViewModel() {
@@ -58,23 +69,31 @@ class CallArchiveViewModel(
     private val controlState = MutableStateFlow(ControlState())
     private var lastForegroundSyncAttemptMs: Long = Long.MIN_VALUE
 
-    val uiState: StateFlow<CallArchiveUiState> = combine(
-        controlState,
+    private val repoObservedState = combine(
         repository.observeTotalArchivedCount(),
         repository.observeRecentCalls(CallArchiveRepository.DEFAULT_OBSERVE_LIMIT),
         repository.observeSyncStatus(),
+    ) { totalCount, records, syncStatus ->
+        RepoObservedState(totalCount, records, syncStatus)
+    }
+
+    val uiState: StateFlow<CallArchiveUiState> = combine(
+        controlState,
+        repoObservedState,
         syncScheduler.observeBackgroundScheduleInfo(),
-    ) { control, totalCount, records, syncStatus, scheduleInfo ->
-        val dbInProgress = syncStatus?.lastImportStatus == com.callscope.app.domain.model.ImportStatus.IN_PROGRESS
+        themePreferences.themeMode,
+    ) { control, observed, scheduleInfo, themeMode ->
+        val dbInProgress = observed.syncStatus?.lastImportStatus == ImportStatus.IN_PROGRESS
         CallArchiveUiState(
             permissionState = control.permissionState,
             diagnostics = control.diagnostics,
             isSyncing = control.isSyncing || dbInProgress,
-            activeTrigger = control.activeTrigger ?: syncStatus?.takeIf { dbInProgress }?.lastSyncTrigger,
+            activeTrigger = control.activeTrigger ?: observed.syncStatus?.takeIf { dbInProgress }?.lastSyncTrigger,
             maskNumbers = control.maskNumbers,
-            totalArchivedCount = totalCount,
-            archivedRecords = records,
-            syncStatus = syncStatus,
+            themeMode = themeMode,
+            totalArchivedCount = observed.totalCount,
+            archivedRecords = observed.records,
+            syncStatus = observed.syncStatus,
             backgroundSchedule = scheduleInfo,
             lastRunSummary = control.lastRunSummary,
             errorMessage = control.errorMessage,
@@ -119,6 +138,10 @@ class CallArchiveViewModel(
 
     fun toggleMaskNumbers(masked: Boolean) {
         controlState.update { it.copy(maskNumbers = masked) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        themePreferences.setThemeMode(mode)
     }
 
     fun syncNow() {
@@ -171,7 +194,6 @@ class CallArchiveViewModel(
                 }
 
                 ImportResult.AlreadyInProgress -> {
-                    // Coalesced by CallArchiveRepository; clear local flag so UI relies on syncStatus flow.
                     controlState.update {
                         it.copy(
                             isSyncing = false,
@@ -208,6 +230,7 @@ class CallArchiveViewModel(
     class Factory(
         private val repository: CallArchiveRepository,
         private val syncScheduler: SyncScheduler,
+        private val themePreferences: ThemePreferences,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -217,6 +240,7 @@ class CallArchiveViewModel(
             return CallArchiveViewModel(
                 repository = repository,
                 syncScheduler = syncScheduler,
+                themePreferences = themePreferences,
             ) as T
         }
     }

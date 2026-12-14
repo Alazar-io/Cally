@@ -12,10 +12,13 @@ import com.callscope.app.domain.model.SyncMode
 import com.callscope.app.domain.model.SyncStatusSnapshot
 import com.callscope.app.domain.model.SyncTrigger
 import com.callscope.app.domain.repository.CallArchiveRepository
+import com.callscope.app.presentation.theme.ThemeMode
+import com.callscope.app.presentation.theme.ThemePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -51,6 +54,14 @@ class CallArchiveViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    private class FakeThemePreferences : ThemePreferences {
+        private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+        override val themeMode: StateFlow<ThemeMode> = _themeMode
+        override fun setThemeMode(mode: ThemeMode) {
+            _themeMode.value = mode
+        }
     }
 
     private class FakeSyncScheduler : SyncScheduler {
@@ -126,25 +137,23 @@ class CallArchiveViewModelTest {
         val viewModel = CallArchiveViewModel(
             repository = repo,
             syncScheduler = scheduler,
+            themePreferences = FakeThemePreferences(),
             clockEpochMs = { nowMs },
             foregroundCooldownMs = 30_000L,
         )
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
-        // First resume with permission granted -> schedules background + runs foreground sync
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
         advanceUntilIdle()
         assertEquals(1, scheduler.ensureCalls)
         assertEquals(listOf(SyncTrigger.FOREGROUND_RESUME to SyncMode.INCREMENTAL), repo.recordedCalls)
         assertEquals(BackgroundScheduleState.ENQUEUED, viewModel.uiState.value.backgroundSchedule.state)
 
-        // Rapid resume within cooldown -> skips duplicate foreground sync
         nowMs += 10_000L
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
         advanceUntilIdle()
         assertEquals(1, repo.recordedCalls.size)
 
-        // Resume after cooldown -> triggers incremental foreground sync again
         nowMs += 30_000L
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
         advanceUntilIdle()
@@ -157,7 +166,7 @@ class CallArchiveViewModelTest {
         val repo = FakeCallArchiveRepository()
         val scheduler = FakeSyncScheduler()
         var nowMs = 100_000L
-        val viewModel = CallArchiveViewModel(repo, scheduler, { nowMs }, 30_000L)
+        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences(), { nowMs }, 30_000L)
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
@@ -165,7 +174,6 @@ class CallArchiveViewModelTest {
         assertEquals(1, scheduler.ensureCalls)
         assertEquals(1, repo.recordedCalls.size)
 
-        // Permission revoked in Settings
         nowMs += 5_000L
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.DENIED_CAN_RETRY, diagnostics)
         advanceUntilIdle()
@@ -173,12 +181,10 @@ class CallArchiveViewModelTest {
         assertEquals(BackgroundScheduleState.CANCELLED, viewModel.uiState.value.backgroundSchedule.state)
         assertEquals(5, viewModel.uiState.value.totalArchivedCount)
 
-        // Foreground observer ignored while denied
         viewModel.onCallLogChangedInForeground()
         advanceUntilIdle()
         assertEquals(1, repo.recordedCalls.size)
 
-        // Permission restored -> immediately re-schedules and syncs without waiting for cooldown
         nowMs += 1_000L
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
         advanceUntilIdle()
@@ -188,14 +194,18 @@ class CallArchiveViewModelTest {
     }
 
     @Test
-    fun `manual sync, full rescan, content observer, error handling, and mask toggle work cleanly`() = runTest {
+    fun `manual sync, full rescan, content observer, theme mode, and mask toggle work cleanly`() = runTest {
         val repo = FakeCallArchiveRepository()
         val scheduler = FakeSyncScheduler()
-        val viewModel = CallArchiveViewModel(repo, scheduler, { 100_000L }, 30_000L)
+        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences(), { 100_000L }, 30_000L)
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.GRANTED, diagnostics)
         advanceUntilIdle()
+
+        viewModel.setThemeMode(ThemeMode.DARK)
+        advanceUntilIdle()
+        assertEquals(ThemeMode.DARK, viewModel.uiState.value.themeMode)
 
         viewModel.onCallLogChangedInForeground()
         advanceUntilIdle()
@@ -218,7 +228,6 @@ class CallArchiveViewModelTest {
         repo.nextResult = ImportResult.AlreadyInProgress
         viewModel.syncNow()
         advanceUntilIdle()
-        // AlreadyInProgress clears error/isSyncing safely without surfacing a spurious error
         assertNull(viewModel.uiState.value.errorMessage)
         assertFalse(viewModel.uiState.value.isSyncing)
         job.cancel()
@@ -228,7 +237,7 @@ class CallArchiveViewModelTest {
     fun `manual sync when permission missing surfaces safe message without calling repository`() = runTest {
         val repo = FakeCallArchiveRepository()
         val scheduler = FakeSyncScheduler()
-        val viewModel = CallArchiveViewModel(repo, scheduler)
+        val viewModel = CallArchiveViewModel(repo, scheduler, FakeThemePreferences())
         val job = backgroundScope.launch { viewModel.uiState.collect {} }
 
         viewModel.updateEnvironmentAndPermission(CallLogPermissionState.NOT_REQUESTED, diagnostics)

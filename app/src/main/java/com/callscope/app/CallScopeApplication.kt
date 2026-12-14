@@ -9,6 +9,8 @@ import com.callscope.app.data.sync.CallArchiveRepositoryProvider
 import com.callscope.app.data.sync.SyncScheduler
 import com.callscope.app.data.sync.WorkManagerSyncScheduler
 import com.callscope.app.domain.repository.CallArchiveRepository
+import com.callscope.app.presentation.theme.SharedPrefsThemePreferences
+import com.callscope.app.presentation.theme.ThemePreferences
 
 class CallScopeApplication : Application(), CallArchiveRepositoryProvider {
 
@@ -25,6 +27,10 @@ class CallScopeApplication : Application(), CallArchiveRepositoryProvider {
 
     val syncScheduler: SyncScheduler by lazy {
         WorkManagerSyncScheduler(this)
+    }
+
+    val themePreferences: ThemePreferences by lazy {
+        SharedPrefsThemePreferences(this)
     }
 
     override fun onCreate() {
