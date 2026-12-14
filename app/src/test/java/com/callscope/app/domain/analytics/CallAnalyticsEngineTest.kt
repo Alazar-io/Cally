@@ -163,4 +163,30 @@ class CallAnalyticsEngineTest {
         assertTrue(maskedGroup.displayName.contains("•"))
         assertTrue(maskedGroup.displayName.endsWith("0999"))
     }
+
+    @Test
+    fun `weekly reports compute 4 ISO weeks with daily average and incoming outgoing split`() {
+        // Mon Dec 14, 2026 (W51)
+        val now = epoch(2026, 12, 14, 20)
+        val records = listOf(
+            call(1, epoch(2026, 12, 14, 10), CallTypeKind.Incoming, 600L), // W51 Mon: 10m in
+            call(2, epoch(2026, 12, 14, 15), CallTypeKind.Outgoing, 1200L), // W51 Mon: 20m out
+            call(3, epoch(2026, 12, 14, 16), CallTypeKind.Outgoing, 0L), // unanswered out
+            call(4, epoch(2026, 12, 10, 12), CallTypeKind.Incoming, 700L), // W50 Thu
+            call(5, epoch(2026, 12, 3, 12), CallTypeKind.Outgoing, 1400L), // W49 Thu
+        )
+
+        val reports = CallAnalyticsEngine.computeWeeklyReports(records, nowEpochMs = now, zoneId = utc)
+        assertEquals(4, reports.size)
+        val current = reports.last()
+        assertEquals("W51", current.weekPillLabel)
+        assertEquals(7, current.dailyBuckets.size)
+        assertEquals(1800L, current.totalDurationSeconds)
+        assertEquals(1800L, current.dailyAverageDurationSeconds) // Monday elapsedDays = 1
+        assertEquals(600L, current.incomingDurationSeconds)
+        assertEquals(1200L, current.outgoingDurationSeconds)
+        assertEquals(1, current.incomingCount)
+        assertEquals(2, current.outgoingCount)
+        assertTrue(current.previousWeeksAverageDurationSeconds > 0L)
+    }
 }

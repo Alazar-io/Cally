@@ -10,6 +10,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
+import java.time.temporal.WeekFields
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -24,7 +25,84 @@ import kotlin.math.roundToInt
 object CallAnalyticsEngine {
 
     private val weekLabelFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+    private val weekLongDateFormatter = DateTimeFormatter.ofPattern("d MMMM", Locale.US)
     private val monthLabelFormatter = DateTimeFormatter.ofPattern("MMM yy", Locale.US)
+
+    fun computeWeeklyReports(
+        records: List<ArchivedCallRecord>,
+        nowEpochMs: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        weeksCount: Int = 4,
+    ): List<WeeklyReportSnapshot> {
+        val today = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
+        val currentWeekMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val byDate = records
+            .filter { it.dateEpochMs <= nowEpochMs }
+            .groupBy { Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).toLocalDate() }
+
+        val isoFields = WeekFields.ISO
+        // Build (weeksCount + 3) weeks so each of the returned weeks knows its prior 3 weeks' average
+        val allCount = weeksCount + 3
+        val rawWeeks = (allCount - 1 downTo 0).map { offset ->
+            val monday = currentWeekMonday.minusWeeks(offset.toLong())
+            val sunday = monday.plusDays(6L)
+            val weekNum = monday.get(isoFields.weekOfWeekBasedYear())
+
+            val dailyBuckets = (0L..6L).map { d ->
+                val date = monday.plusDays(d)
+                val dayRecords = if (date.isAfter(today)) emptyList() else byDate[date].orEmpty()
+                val duration = dayRecords.filter { isCompletedConversation(it) }.sumOf { it.durationSeconds }
+                val shortName = date.dayOfWeek.name.take(3).lowercase(Locale.US)
+                    .replaceFirstChar { it.titlecase(Locale.US) }
+                WeeklyDayBucket(
+                    date = date,
+                    letterLabel = shortName.take(1),
+                    shortDayName = shortName,
+                    callCount = dayRecords.size,
+                    totalDurationSeconds = duration,
+                )
+            }
+
+            val weekRecords = dailyBuckets.flatMap { bucket ->
+                if (bucket.date.isAfter(today)) emptyList() else byDate[bucket.date].orEmpty()
+            }
+            val breakdown = computeBreakdown(weekRecords)
+            val incomingDuration = weekRecords
+                .filter { it.callType == CallTypeKind.Incoming && it.durationSeconds > 0L }
+                .sumOf { it.durationSeconds }
+            val outgoingDuration = weekRecords
+                .filter { it.callType == CallTypeKind.Outgoing && it.durationSeconds > 0L }
+                .sumOf { it.durationSeconds }
+            val elapsedDays = if (monday == currentWeekMonday) {
+                today.dayOfWeek.value.coerceIn(1, 7)
+            } else {
+                7
+            }
+
+            val rangeText = "${weekLongDateFormatter.format(monday)} – ${weekLongDateFormatter.format(sunday)} (Week $weekNum)"
+            WeeklyReportSnapshot(
+                isoWeekNumber = weekNum,
+                weekPillLabel = "W$weekNum",
+                dateRangeLabel = rangeText,
+                dailyBuckets = dailyBuckets,
+                totalDurationSeconds = breakdown.totalDurationSeconds,
+                dailyAverageDurationSeconds = breakdown.totalDurationSeconds / elapsedDays,
+                totalCalls = breakdown.totalCalls,
+                incomingDurationSeconds = incomingDuration,
+                outgoingDurationSeconds = outgoingDuration,
+                incomingCount = breakdown.incomingTotalCount,
+                outgoingCount = breakdown.outgoingTotalCount,
+                missedCount = breakdown.missedCount,
+                previousWeeksAverageDurationSeconds = 0L,
+            )
+        }
+
+        return rawWeeks.drop(3).mapIndexed { idx, snap ->
+            val priorThree = rawWeeks.subList(idx, idx + 3)
+            val avgPrior = priorThree.sumOf { it.totalDurationSeconds } / 3L
+            snap.copy(previousWeeksAverageDurationSeconds = avgPrior)
+        }
+    }
 
     fun compute(
         records: List<ArchivedCallRecord>,

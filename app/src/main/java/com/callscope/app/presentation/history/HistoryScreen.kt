@@ -18,7 +18,12 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -95,6 +100,13 @@ fun HistoryScreen(
         uiState.filteredHistoryRecords.sumOf { it.durationSeconds }
     }
 
+    var localHistoryQuery by rememberSaveable { mutableStateOf(uiState.historyQuery) }
+    LaunchedEffect(uiState.historyQuery) {
+        if (uiState.historyQuery.isEmpty() && localHistoryQuery.isNotEmpty()) {
+            localHistoryQuery = ""
+        }
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = CallScopeSpacing.lg, vertical = CallScopeSpacing.md),
@@ -123,8 +135,11 @@ fun HistoryScreen(
         if (uiState.archivedRecords.isNotEmpty()) {
             item(key = "search_box") {
                 OutlinedTextField(
-                    value = uiState.historyQuery,
-                    onValueChange = onQueryChange,
+                    value = localHistoryQuery,
+                    onValueChange = { updated ->
+                        localHistoryQuery = updated
+                        onQueryChange(updated)
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
@@ -134,8 +149,13 @@ fun HistoryScreen(
                     ),
                     placeholder = { Text("Search name or phone number") },
                     trailingIcon = {
-                        if (uiState.historyQuery.isNotEmpty()) {
-                            TextButton(onClick = { onQueryChange("") }) {
+                        if (localHistoryQuery.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    localHistoryQuery = ""
+                                    onQueryChange("")
+                                },
+                            ) {
                                 Text("Clear")
                             }
                         }

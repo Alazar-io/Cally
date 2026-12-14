@@ -369,6 +369,12 @@ class CallArchiveViewModelTest {
         assertEquals(CalendarPeriodMode.QUARTER, viewModel.uiState.value.calendarMode)
         assertEquals(0, viewModel.uiState.value.calendarPeriodOffset)
         assertEquals(3, viewModel.uiState.value.calendarSnapshot!!.months.size)
+
+        viewModel.updateContactsQuery("contact 2")
+        advanceUntilIdle()
+        assertEquals("contact 2", viewModel.uiState.value.contactsQuery)
+        assertEquals(1, viewModel.uiState.value.contactProfiles.size)
+        assertEquals(4, viewModel.uiState.value.weeklyReports.size)
         job.cancel()
     }
 }

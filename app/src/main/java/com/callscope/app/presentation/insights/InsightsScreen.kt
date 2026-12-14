@@ -17,6 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -26,19 +31,32 @@ import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.analytics.AnalyticsPeriod
 import com.callscope.app.domain.analytics.CalendarPeriodMode
 import com.callscope.app.presentation.components.CallBreakdownBar
+import com.callscope.app.presentation.components.CallOutcomeDonutChart
 import com.callscope.app.presentation.components.CallScopeCard
 import com.callscope.app.presentation.components.CallingCalendarSection
 import com.callscope.app.presentation.components.CallySectionHeader
+import com.callscope.app.presentation.components.ChartDisplayStyle
+import com.callscope.app.presentation.components.ChartStyleTogglePill
 import com.callscope.app.presentation.components.EmptyStateCard
-import com.callscope.app.presentation.components.HourlyActivityChart
 import com.callscope.app.presentation.components.InitialsAvatar
-import com.callscope.app.presentation.components.StatMetricTile
-import com.callscope.app.presentation.components.TrendBarChart
-import com.callscope.app.presentation.components.WeekdayBarChart
+import com.callscope.app.presentation.components.OutcomeChartStyle
+import com.callscope.app.presentation.components.OutcomeStyleTogglePill
+import com.callscope.app.presentation.components.PatternTrendChart
 import com.callscope.app.presentation.components.WeekdayHourHeatmap
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.theme.CallScopeSpacing
-import com.callscope.app.presentation.theme.LocalSemanticCallColors
+
+private enum class PatternDimension(val label: String) {
+    HOURLY("Hourly"),
+    WEEKDAYS("Weekdays"),
+    MONTHLY("Monthly"),
+    OUTCOMES("Outcomes"),
+}
+
+private enum class PatternMetric(val label: String) {
+    DURATION("Talk Time"),
+    COUNT("Calls"),
+}
 
 @Composable
 fun InsightsScreen(
@@ -51,7 +69,11 @@ fun InsightsScreen(
 ) {
     val analytics = uiState.analytics
     val calendarSnapshot = uiState.calendarSnapshot
-    val semanticColors = LocalSemanticCallColors.current
+
+    var selectedDimension by rememberSaveable { mutableStateOf(PatternDimension.HOURLY) }
+    var selectedMetric by rememberSaveable { mutableStateOf(PatternMetric.DURATION) }
+    var trendStyle by rememberSaveable { mutableStateOf(ChartDisplayStyle.BARS) }
+    var outcomeStyle by rememberSaveable { mutableStateOf(OutcomeChartStyle.DONUT) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -66,6 +88,7 @@ fun InsightsScreen(
                 )
             }
         } else {
+            // 1. Calendar-Based Activity Summary (Week / Month / Qtr)
             if (calendarSnapshot != null) {
                 item(key = "insights_calendar_header") {
                     CallySectionHeader(
@@ -84,10 +107,11 @@ fun InsightsScreen(
                 }
             }
 
+            // 2. Concise, zero-duplication Interactive Pattern Explorer (multiple chart types + explicit units)
             item(key = "insights_patterns_header") {
                 CallySectionHeader(
-                    title = "Trends & Patterns",
-                    subtitle = "Explore cadence, peak hours, and top callers",
+                    title = "Pattern Explorer",
+                    subtitle = "Switch dimensions, units, or graph visualization",
                 )
             }
 
@@ -112,88 +136,123 @@ fun InsightsScreen(
                 }
             }
 
-            val breakdown = analytics.breakdown
-            val peakHour = analytics.hourActivity.maxByOrNull { it.callCount }
-            val peakWeekday = analytics.weekdayActivity.maxByOrNull { it.callCount }
-
-            item(key = "insights_highlights") {
-                Column(verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm)) {
+            item(key = "insights_explorer_card") {
+                CallScopeCard {
+                    // Dimension selector chips (Hourly / Weekdays / Monthly / Outcomes)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
                     ) {
-                        StatMetricTile(
-                            label = "Peak Hour",
-                            value = peakHour?.takeIf { it.callCount > 0 }?.let { "%02d:00".format(it.hour) } ?: "—",
-                            supportingText = peakHour?.let { "${it.callCount} calls" },
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        StatMetricTile(
-                            label = "Busiest Day",
-                            value = peakWeekday?.takeIf { it.callCount > 0 }?.shortLabel ?: "—",
-                            supportingText = peakWeekday?.let { "${it.callCount} calls" },
-                            accentColor = semanticColors.incoming,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
-                    ) {
-                        StatMetricTile(
-                            label = "Longest Call",
-                            value = DurationFormatter.formatSeconds(breakdown.longestCallSeconds),
-                            supportingText = "Avg ${DurationFormatter.formatSeconds(breakdown.averageCompletedDurationSeconds)}",
-                            accentColor = semanticColors.outgoing,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        val missedPct = if (breakdown.totalCalls > 0) {
-                            ((breakdown.missedCount.toFloat() / breakdown.totalCalls.toFloat()) * 100f).toInt()
-                        } else {
-                            0
+                        PatternDimension.entries.forEach { dim ->
+                            FilterChip(
+                                selected = selectedDimension == dim,
+                                onClick = { selectedDimension = dim },
+                                label = { Text(dim.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
+                            )
                         }
-                        StatMetricTile(
-                            label = "Missed Rate",
-                            value = "$missedPct%",
-                            supportingText = "${breakdown.missedCount} missed of ${breakdown.totalCalls}",
-                            accentColor = semanticColors.missed,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.weight(1f),
-                        )
                     }
 
-                    analytics.comparison?.let { cmp ->
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(CallScopeSpacing.md),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = "Compared with previous ${analytics.period.days} days",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                                Text(
-                                    text = "Volume: ${cmp.currentCalls} vs ${cmp.previousCalls} calls • " +
-                                        "Talk time: ${DurationFormatter.formatSeconds(cmp.currentDurationSeconds)} vs ${DurationFormatter.formatSeconds(cmp.previousDurationSeconds)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                    // Metric unit & graph style controls (clean, unambiguous controls)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (selectedDimension != PatternDimension.OUTCOMES) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                PatternMetric.entries.forEach { metric ->
+                                    FilterChip(
+                                        selected = selectedMetric == metric,
+                                        onClick = { selectedMetric = metric },
+                                        label = { Text(metric.label) },
+                                    )
+                                }
+                            }
+                            ChartStyleTogglePill(
+                                style = trendStyle,
+                                onSelectStyle = { trendStyle = it },
+                            )
+                        } else {
+                            Text(
+                                text = "Direction & Outcome Split",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            OutcomeStyleTogglePill(
+                                style = outcomeStyle,
+                                onSelectStyle = { outcomeStyle = it },
+                            )
+                        }
+                    }
+
+                    when (selectedDimension) {
+                        PatternDimension.HOURLY -> {
+                            val isDur = selectedMetric == PatternMetric.DURATION
+                            val values = remember(analytics.hourActivity, isDur) {
+                                analytics.hourActivity.map { if (isDur) it.totalDurationSeconds else it.callCount.toLong() }
+                            }
+                            val xLabels = remember(analytics.hourActivity) {
+                                analytics.hourActivity.map { "%02d".format(it.hour) }
+                            }
+                            PatternTrendChart(
+                                xLabels = xLabels,
+                                values = values,
+                                isDurationSeconds = isDur,
+                                style = trendStyle,
+                                showSparseXAxisLabels = true,
+                            )
+                        }
+
+                        PatternDimension.WEEKDAYS -> {
+                            val isDur = selectedMetric == PatternMetric.DURATION
+                            val values = remember(analytics.weekdayActivity, isDur) {
+                                analytics.weekdayActivity.map { if (isDur) it.totalDurationSeconds else it.callCount.toLong() }
+                            }
+                            val xLabels = remember(analytics.weekdayActivity) {
+                                analytics.weekdayActivity.map { it.shortLabel }
+                            }
+                            PatternTrendChart(
+                                xLabels = xLabels,
+                                values = values,
+                                isDurationSeconds = isDur,
+                                style = trendStyle,
+                                accentColor = MaterialTheme.colorScheme.secondary,
+                            )
+                        }
+
+                        PatternDimension.MONTHLY -> {
+                            val isDur = selectedMetric == PatternMetric.DURATION
+                            val values = remember(analytics.monthlyTrends, isDur) {
+                                analytics.monthlyTrends.map { if (isDur) it.totalDurationSeconds else it.callCount.toLong() }
+                            }
+                            val xLabels = remember(analytics.monthlyTrends) {
+                                analytics.monthlyTrends.map { it.label }
+                            }
+                            PatternTrendChart(
+                                xLabels = xLabels,
+                                values = values,
+                                isDurationSeconds = isDur,
+                                style = trendStyle,
+                            )
+                        }
+
+                        PatternDimension.OUTCOMES -> {
+                            if (outcomeStyle == OutcomeChartStyle.DONUT) {
+                                CallOutcomeDonutChart(breakdown = analytics.breakdown)
+                            } else {
+                                CallBreakdownBar(breakdown = analytics.breakdown)
                             }
                         }
                     }
                 }
             }
 
+            // 3. Weekday × Hour Heatmap
             item(key = "insights_heatmap") {
                 CallScopeCard {
                     Text(
@@ -212,46 +271,32 @@ fun InsightsScreen(
                 }
             }
 
-            item(key = "insights_hourly") {
-                CallScopeCard {
-                    Text(
-                        text = "Hourly Distribution",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    HourlyActivityChart(hours = analytics.hourActivity)
-                }
-            }
-
-            item(key = "insights_weekday") {
-                CallScopeCard {
-                    Text(
-                        text = "Day of Week",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    WeekdayBarChart(weekdays = analytics.weekdayActivity)
-                }
-            }
-
-            item(key = "insights_monthly") {
-                CallScopeCard {
-                    Text(
-                        text = "Monthly Trends (Last 6 Months)",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    TrendBarChart(
-                        buckets = analytics.monthlyTrends,
-                        barColor = MaterialTheme.colorScheme.secondary,
-                    )
-                }
-            }
-
-            item(key = "insights_distribution") {
-                CallScopeCard {
-                    Text(
-                        text = "Direction & Missed Outcomes (${analytics.period.label})",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    CallBreakdownBar(breakdown = breakdown)
+            // 4. Period Comparison + Top Contacts by Talk Time
+            analytics.comparison?.let { cmp ->
+                item(key = "insights_comparison") {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(CallScopeSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Period Comparison (vs previous ${analytics.period.days} days)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = "${cmp.currentCalls} vs ${cmp.previousCalls} calls • " +
+                                    "${DurationFormatter.formatSpacedHoursMinutes(cmp.currentDurationSeconds)} vs ${DurationFormatter.formatSpacedHoursMinutes(cmp.previousDurationSeconds)} talk time",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
 

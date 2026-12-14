@@ -19,7 +19,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.analytics.AnalyticsPeriod
-import com.callscope.app.presentation.components.CallBreakdownBar
 import com.callscope.app.presentation.components.CallRecordRowCard
 import com.callscope.app.presentation.components.CallScopeCard
 import com.callscope.app.presentation.components.CallySectionHeader
@@ -39,7 +37,7 @@ import com.callscope.app.presentation.components.InitialsAvatar
 import com.callscope.app.presentation.components.LoadingStateCard
 import com.callscope.app.presentation.components.PermissionBannerCard
 import com.callscope.app.presentation.components.StatMetricTile
-import com.callscope.app.presentation.components.TrendBarChart
+import com.callscope.app.presentation.components.WeeklyWellbeingSection
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.theme.CallScopeSpacing
 import com.callscope.app.presentation.theme.LocalSemanticCallColors
@@ -165,7 +163,7 @@ fun OverviewScreen(
                 val breakdown = analytics.breakdown
                 val comparison = analytics.comparison
 
-                // Hero anchor card: distinct visual hierarchy over uniform stat grids
+                // Hero anchor card: clear talk-time hierarchy for chosen window
                 item(key = "overview_hero") {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -267,7 +265,7 @@ fun OverviewScreen(
                     }
                 }
 
-                // Compact 3-way direction strip (unboxed contrast vs hero)
+                // Compact 3-way direction strip
                 item(key = "overview_direction_strip") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -304,32 +302,17 @@ fun OverviewScreen(
                     }
                 }
 
-                item(key = "overview_breakdown") {
-                    CallScopeCard {
-                        Text(
-                            text = "Call Outcomes",
-                            style = MaterialTheme.typography.titleMedium,
+                // Samsung Digital Wellbeing-inspired Weekly Report + Incoming/Outgoing capsule
+                if (uiState.weeklyReports.isNotEmpty()) {
+                    item(key = "overview_weekly_header") {
+                        CallySectionHeader(
+                            title = "Weekly Report",
+                            actionLabel = "Deep Insights",
+                            onAction = onOpenInsights,
                         )
-                        CallBreakdownBar(breakdown = breakdown)
                     }
-                }
-
-                item(key = "overview_weekly_trend") {
-                    CallScopeCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Weekly Call Cadence",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            TextButton(onClick = onOpenInsights) {
-                                Text("Deep Insights")
-                            }
-                        }
-                        TrendBarChart(buckets = analytics.weeklyTrends)
+                    item(key = "overview_weekly_report") {
+                        WeeklyWellbeingSection(reports = uiState.weeklyReports)
                     }
                 }
 

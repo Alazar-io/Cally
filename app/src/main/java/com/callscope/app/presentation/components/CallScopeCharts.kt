@@ -32,35 +32,314 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.analytics.CallBreakdown
-import com.callscope.app.domain.analytics.HourBucket
-import com.callscope.app.domain.analytics.TrendBucket
-import com.callscope.app.domain.analytics.WeekdayBucket
 import com.callscope.app.presentation.theme.CallScopeSpacing
 import com.callscope.app.presentation.theme.LocalSemanticCallColors
 import java.time.DayOfWeek
 import java.util.Locale
+import kotlin.math.ceil
+
+enum class ChartDisplayStyle(val label: String) {
+    BARS("Bars"),
+    LINE("Line"),
+}
+
+enum class OutcomeChartStyle(val label: String) {
+    BAR("Stacked"),
+    DONUT("Donut"),
+}
+
+@Composable
+fun ChartStyleTogglePill(
+    style: ChartDisplayStyle,
+    onSelectStyle: (ChartDisplayStyle) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+    ) {
+        Row(modifier = Modifier.padding(3.dp)) {
+            ChartDisplayStyle.entries.forEach { entry ->
+                val selected = entry == style
+                Surface(
+                    onClick = { onSelectStyle(entry) },
+                    shape = MaterialTheme.shapes.extraSmall,
+                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                ) {
+                    Text(
+                        text = entry.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun OutcomeStyleTogglePill(
+    style: OutcomeChartStyle,
+    onSelectStyle: (OutcomeChartStyle) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+    ) {
+        Row(modifier = Modifier.padding(3.dp)) {
+            OutcomeChartStyle.entries.forEach { entry ->
+                val selected = entry == style
+                Surface(
+                    onClick = { onSelectStyle(entry) },
+                    shape = MaterialTheme.shapes.extraSmall,
+                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                ) {
+                    Text(
+                        text = entry.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Flexible single-series chart supporting both pill-shaped vertical Bars and smooth Line/Area
+ * visualizations, with unambiguous right-aligned Y-axis labels (duration units or call counts)
+ * and a dashed average line.
+ */
+@Composable
+fun PatternTrendChart(
+    xLabels: List<String>,
+    values: List<Long>,
+    isDurationSeconds: Boolean,
+    style: ChartDisplayStyle,
+    accentColor: Color = MaterialTheme.colorScheme.primary,
+    showSparseXAxisLabels: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    if (values.isEmpty()) return
+
+    val semantic = LocalSemanticCallColors.current
+    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
+    val avgLineColor = semantic.missed.copy(alpha = 0.68f)
+
+    val rawMax = values.maxOrNull() ?: 0L
+    val averageVal = if (values.isNotEmpty()) values.average().toLong() else 0L
+
+    val axisLabels = remember(rawMax, isDurationSeconds) {
+        if (isDurationSeconds) {
+            val scale = DurationFormatter.computeDurationAxisScale(rawMax)
+            Triple(scale.maxValueSeconds.coerceAtLeast(1L), listOf(scale.upperLabel, scale.midLabel, scale.lowerLabel, "0"), true)
+        } else {
+            val step = ceil(rawMax.coerceAtLeast(3L) / 3.0).toLong().coerceAtLeast(1L)
+            val top = step * 3L
+            Triple(top, listOf("$top calls", "${step * 2}", "$step", "0"), false)
+        }
+    }
+
+    val axisMax = axisLabels.first.toFloat()
+    val yTicks = axisLabels.second
+    val chartHeight = 136.dp
+    val avgFrac = (averageVal.toFloat() / axisMax).coerceIn(0f, 1f)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                val unitLabel = if (isDurationSeconds) "talk time" else "call count"
+                contentDescription = "Pattern chart ($unitLabel, ${style.label} style) with ${values.size} intervals"
+            },
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(chartHeight),
+                ) {
+                    listOf(0f, 0.333f, 0.666f, 1f).forEach { frac ->
+                        val y = size.height * frac
+                        drawLine(
+                            color = gridColor,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                    }
+
+                    val slotWidth = size.width / values.size.toFloat()
+
+                    if (style == ChartDisplayStyle.BARS) {
+                        val barWidth = (slotWidth * 0.54f).coerceIn(3.dp.toPx(), 20.dp.toPx())
+                        val peakVal = rawMax
+                        values.forEachIndexed { idx, value ->
+                            val frac = (value.toFloat() / axisMax).coerceIn(0f, 1f)
+                            if (frac > 0f) {
+                                val barHeight = (frac * size.height).coerceAtLeast(barWidth * 0.55f)
+                                val left = idx * slotWidth + (slotWidth - barWidth) / 2f
+                                val color = if (value == peakVal && peakVal > 0L) {
+                                    accentColor
+                                } else {
+                                    accentColor.copy(alpha = 0.72f)
+                                }
+                                drawRoundRect(
+                                    color = color,
+                                    topLeft = Offset(left, size.height - barHeight),
+                                    size = Size(barWidth, barHeight),
+                                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                                )
+                            }
+                        }
+                    } else {
+                        val pts = values.mapIndexed { idx, value ->
+                            val x = idx * slotWidth + slotWidth / 2f
+                            val frac = (value.toFloat() / axisMax).coerceIn(0f, 1f)
+                            Offset(x, size.height - frac * size.height)
+                        }
+                        if (pts.isNotEmpty()) {
+                            val linePath = Path().apply {
+                                moveTo(pts.first().x, pts.first().y)
+                                for (i in 1 until pts.size) {
+                                    val prev = pts[i - 1]
+                                    val curr = pts[i]
+                                    val midX = (prev.x + curr.x) / 2f
+                                    cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                                }
+                            }
+                            val fillPath = Path().apply {
+                                addPath(linePath)
+                                lineTo(pts.last().x, size.height)
+                                lineTo(pts.first().x, size.height)
+                                close()
+                            }
+                            drawPath(path = fillPath, color = accentColor.copy(alpha = 0.14f))
+                            drawPath(
+                                path = linePath,
+                                color = accentColor,
+                                style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round),
+                            )
+                            val dotRadius = if (values.size > 12) 2.6.dp.toPx() else 3.8.dp.toPx()
+                            pts.forEach { pt ->
+                                drawCircle(color = accentColor, radius = dotRadius, center = pt)
+                            }
+                        }
+                    }
+
+                    if (averageVal > 0L) {
+                        val avgY = size.height * (1f - avgFrac)
+                        drawLine(
+                            color = avgLineColor,
+                            start = Offset(0f, avgY),
+                            end = Offset(size.width, avgY),
+                            strokeWidth = 1.2.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                if (showSparseXAxisLabels) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        listOf("00h", "06h", "12h", "18h", "23h").forEach { lbl ->
+                            Text(
+                                text = lbl,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        xLabels.forEach { lbl ->
+                            Text(
+                                text = lbl,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Column(
+                modifier = Modifier
+                    .height(chartHeight)
+                    .width(50.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End,
+            ) {
+                yTicks.forEach { tick ->
+                    Text(
+                        text = tick,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        if (averageVal > 0L) {
+            val avgText = if (isDurationSeconds) {
+                DurationFormatter.formatSpacedHoursMinutes(averageVal)
+            } else {
+                "$averageVal calls"
+            }
+            Text(
+                text = "Dashed line marks period average ($avgText)",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
 
 @Composable
 fun CallBreakdownBar(
     breakdown: CallBreakdown,
     modifier: Modifier = Modifier,
 ) {
-    val semanticColors = LocalSemanticCallColors.current
+    val segments = buildBreakdownSegments(breakdown)
     val total = breakdown.totalCalls.coerceAtLeast(1)
-    val segments = listOf(
-        Triple("Incoming", breakdown.incomingTotalCount, semanticColors.incoming),
-        Triple("Outgoing", breakdown.outgoingCompletedCount, semanticColors.outgoing),
-        Triple("Unanswered Out", breakdown.outgoingAttemptedCount, semanticColors.outgoing.copy(alpha = 0.42f)),
-        Triple("Missed", breakdown.missedCount, semanticColors.missed),
-        Triple("Rejected/Blocked", breakdown.rejectedCount + breakdown.blockedCount, semanticColors.rejected),
-    ).filter { it.second > 0 }
 
     val summaryDescription = if (segments.isEmpty()) {
         "No calls recorded for breakdown."
@@ -108,241 +387,138 @@ fun CallBreakdownBar(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            segments.forEach { (label, count, color) ->
-                val pct = ((count.toFloat() / total.toFloat()) * 100f).toInt()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(color),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                    }
-                    Text(
-                        text = "$count ($pct%)",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+        BreakdownLegend(segments = segments, total = total)
     }
 }
 
 @Composable
-fun TrendBarChart(
-    buckets: List<TrendBucket>,
-    barColor: Color = MaterialTheme.colorScheme.primary,
+fun CallOutcomeDonutChart(
+    breakdown: CallBreakdown,
     modifier: Modifier = Modifier,
 ) {
-    if (buckets.isEmpty()) return
-    val maxCount = buckets.maxOf { it.callCount }.coerceAtLeast(1)
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-    val trendSummary = buckets.joinToString(separator = ", ") { "${it.label}: ${it.callCount}" }
+    val segments = buildBreakdownSegments(breakdown)
+    val total = breakdown.totalCalls.coerceAtLeast(1)
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .semantics(mergeDescendants = true) {
-                contentDescription = "Call volume trend: $trendSummary"
+                contentDescription = "Call outcomes ring chart for ${breakdown.totalCalls} calls"
             },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.lg),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(116.dp),
+        Box(
+            modifier = Modifier.size(124.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            val slotWidth = size.width / buckets.size.toFloat()
-            val barWidth = (slotWidth * 0.50f).coerceAtLeast(6f)
-            val radius = CornerRadius(8f, 8f)
+            Canvas(modifier = Modifier.size(116.dp)) {
+                val strokeWidth = 18.dp.toPx()
+                val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
+                if (segments.isEmpty()) {
+                    drawArc(
+                        color = trackColor,
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth),
+                    )
+                } else {
+                    var startAngle = -90f
+                    val gapDegrees = if (segments.size > 1) 3.5f else 0f
+                    val availableDegrees = 360f - gapDegrees * segments.size
+                    segments.forEach { (_, count, color) ->
+                        val sweep = ((count.toFloat() / total.toFloat()) * availableDegrees).coerceAtLeast(2f)
+                        drawArc(
+                            color = color,
+                            startAngle = startAngle,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                        )
+                        startAngle += sweep + gapDegrees
+                    }
+                }
+            }
 
-            buckets.forEachIndexed { index, bucket ->
-                val left = index * slotWidth + (slotWidth - barWidth) / 2f
-                drawRoundRect(
-                    color = trackColor,
-                    topLeft = Offset(left, 0f),
-                    size = Size(barWidth, size.height),
-                    cornerRadius = radius,
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = breakdown.totalCalls.toString(),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
                 )
-                if (bucket.callCount > 0) {
-                    val barHeight = (bucket.callCount.toFloat() / maxCount.toFloat()) * size.height
-                    val highlightColor = if (index == buckets.lastIndex) {
-                        barColor
-                    } else {
-                        barColor.copy(alpha = 0.72f)
-                    }
-                    drawRoundRect(
-                        color = highlightColor,
-                        topLeft = Offset(left, size.height - barHeight),
-                        size = Size(barWidth, barHeight),
-                        cornerRadius = radius,
-                    )
-                }
+                Text(
+                    text = "calls",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            buckets.forEachIndexed { index, bucket ->
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = bucket.callCount.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (index == buckets.lastIndex) FontWeight.Bold else FontWeight.Medium,
-                        color = if (index == buckets.lastIndex) barColor else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = bucket.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
+        BreakdownLegend(
+            segments = segments,
+            total = total,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 @Composable
-fun WeekdayBarChart(
-    weekdays: List<WeekdayBucket>,
+private fun buildBreakdownSegments(breakdown: CallBreakdown): List<Triple<String, Int, Color>> {
+    val semanticColors = LocalSemanticCallColors.current
+    return listOf(
+        Triple("Incoming", breakdown.incomingTotalCount, semanticColors.incoming),
+        Triple("Outgoing", breakdown.outgoingCompletedCount, semanticColors.outgoing),
+        Triple("Unanswered", breakdown.outgoingAttemptedCount, semanticColors.outgoing.copy(alpha = 0.42f)),
+        Triple("Missed", breakdown.missedCount, semanticColors.missed),
+        Triple("Rejected/Blk", breakdown.rejectedCount + breakdown.blockedCount, semanticColors.rejected),
+    ).filter { it.second > 0 }
+}
+
+@Composable
+private fun BreakdownLegend(
+    segments: List<Triple<String, Int, Color>>,
+    total: Int,
     modifier: Modifier = Modifier,
 ) {
-    if (weekdays.isEmpty()) return
-    val maxCount = weekdays.maxOf { it.callCount }.coerceAtLeast(1)
-    val barColor = MaterialTheme.colorScheme.secondary
-    val weekdaySummary = weekdays.joinToString(separator = ", ") { "${it.shortLabel}: ${it.callCount}" }
-
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {
-                contentDescription = "Calls by weekday: $weekdaySummary"
-            },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        weekdays.forEach { bucket ->
-            val isPeak = bucket.callCount == maxCount && maxCount > 0
+        segments.forEach { (label, count, color) ->
+            val pct = ((count.toFloat() / total.toFloat()) * 100f).toInt()
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = bucket.shortLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (isPeak) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isPeak) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(36.dp),
-                )
-                val fraction = (bucket.callCount.toFloat() / maxCount.toFloat()).coerceIn(0f, 1f)
-                val trackColor = MaterialTheme.colorScheme.surfaceVariant
-                Canvas(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(5.dp)),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    drawRect(color = trackColor)
-                    if (fraction > 0f) {
-                        drawRoundRect(
-                            color = if (isPeak) barColor else barColor.copy(alpha = 0.68f),
-                            size = Size(size.width * fraction, size.height),
-                            cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
-                        )
-                    }
-                }
-                Text(
-                    text = bucket.callCount.toString(),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (isPeak) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isPeak) barColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.width(38.dp),
-                    textAlign = TextAlign.End,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun HourlyActivityChart(
-    hours: List<HourBucket>,
-    modifier: Modifier = Modifier,
-) {
-    if (hours.isEmpty()) return
-    val maxCount = hours.maxOf { it.callCount }.coerceAtLeast(1)
-    val barColor = MaterialTheme.colorScheme.primary
-    val secondaryColor = MaterialTheme.colorScheme.secondary
-    val trackColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-    val peakHour = hours.maxByOrNull { it.callCount }
-    val hourSummary = if (peakHour != null && peakHour.callCount > 0) {
-        "24-hour call distribution, peak hour ${"%02d".format(peakHour.hour)}:00 with ${peakHour.callCount} calls"
-    } else {
-        "24-hour call distribution with no calls"
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics { contentDescription = hourSummary },
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(92.dp),
-        ) {
-            val slotWidth = size.width / 24f
-            val barWidth = (slotWidth * 0.64f).coerceAtLeast(3f)
-            hours.forEach { bucket ->
-                val left = bucket.hour * slotWidth + (slotWidth - barWidth) / 2f
-                drawRoundRect(
-                    color = trackColor,
-                    topLeft = Offset(left, 0f),
-                    size = Size(barWidth, size.height),
-                    cornerRadius = CornerRadius(3f, 3f),
-                )
-                if (bucket.callCount > 0) {
-                    val h = (bucket.callCount.toFloat() / maxCount.toFloat()) * size.height
-                    val color = if (bucket.hour == peakHour?.hour) secondaryColor else barColor.copy(alpha = 0.85f)
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(left, size.height - h),
-                        size = Size(barWidth, h),
-                        cornerRadius = CornerRadius(3f, 3f),
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(color),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            listOf("00h", "06h", "12h", "18h", "23h").forEach { label ->
                 Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "$count ($pct%)",
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -376,7 +552,6 @@ fun WeekdayHourHeatmap(
             },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Restrained inspection tooltip strip for the tapped (or peak) weekday × hour cell
         val activeSelection = selectedCell
         if (activeSelection != null) {
             val (day, hour) = activeSelection
@@ -481,7 +656,6 @@ fun WeekdayHourHeatmap(
             }
         }
 
-        // Intensity scale legend + quick jump back to peak slot
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

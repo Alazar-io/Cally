@@ -9,7 +9,15 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -37,6 +45,12 @@ import com.callscope.app.domain.model.SyncTrigger
 import com.callscope.app.domain.repository.ContactDirectorySnapshot
 import com.callscope.app.domain.sim.OsSimAccountInfo
 import com.callscope.app.domain.sim.SimMetadataResolver
+import com.callscope.app.presentation.components.CallOutcomeDonutChart
+import com.callscope.app.presentation.components.CallScopeCard
+import com.callscope.app.presentation.components.CallySectionHeader
+import com.callscope.app.presentation.components.ChartDisplayStyle
+import com.callscope.app.presentation.components.PatternTrendChart
+import com.callscope.app.presentation.components.WeeklyWellbeingSection
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.navigation.CallScopeAppShell
 import com.callscope.app.presentation.navigation.MainTab
@@ -133,6 +147,64 @@ class CallyUiRenderTest {
                     RenderShell(sampleState.copy(themeMode = ThemeMode.DARK), MainTab.OVERVIEW, showSettings = true)
                 }
             }
+
+            captureComposeScreen(
+                scenario = scenario,
+                outFile = File(outDir, "cally_weekly_wellbeing_dark.png"),
+            ) {
+                CallScopeTheme(themeMode = ThemeMode.DARK) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CallySectionHeader(title = "Weekly Report")
+                            WeeklyWellbeingSection(reports = sampleState.weeklyReports)
+                        }
+                    }
+                }
+            }
+
+            captureComposeScreen(
+                scenario = scenario,
+                outFile = File(outDir, "cally_pattern_explorer_light.png"),
+            ) {
+                CallScopeTheme(themeMode = ThemeMode.LIGHT) {
+                    val analytics = sampleState.analytics!!
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CallySectionHeader(
+                                title = "Pattern Explorer",
+                                subtitle = "Alternate Line & Donut chart styles with explicit units",
+                            )
+                            CallScopeCard {
+                                PatternTrendChart(
+                                    xLabels = analytics.weekdayActivity.map { it.shortLabel },
+                                    values = analytics.weekdayActivity.map { it.totalDurationSeconds },
+                                    isDurationSeconds = true,
+                                    style = ChartDisplayStyle.LINE,
+                                )
+                            }
+                            CallScopeCard {
+                                CallOutcomeDonutChart(breakdown = analytics.breakdown)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         val expectedFiles = listOf(
@@ -144,6 +216,8 @@ class CallyUiRenderTest {
             "cally_insights_calendar_light.png",
             "cally_insights_calendar_dark.png",
             "cally_settings.png",
+            "cally_weekly_wellbeing_dark.png",
+            "cally_pattern_explorer_light.png",
         )
         for (name in expectedFiles) {
             val file = File(outDir, name)
@@ -416,6 +490,11 @@ class CallyUiRenderTest {
             nowEpochMs = nowMs,
             zoneId = zone,
         )
+        val weeklyReports = CallAnalyticsEngine.computeWeeklyReports(
+            records = records,
+            nowEpochMs = nowMs,
+            zoneId = zone,
+        )
 
         return CallArchiveUiState(
             permissionState = CallLogPermissionState.GRANTED,
@@ -435,6 +514,7 @@ class CallyUiRenderTest {
             contactDirectory = directory,
             simInventory = simInventory,
             analytics = analytics,
+            weeklyReports = weeklyReports,
             syncStatus = SyncStatusSnapshot(
                 lastImportStartedEpochMs = nowMs - 60_000L,
                 lastSuccessfulSyncEpochMs = nowMs - 58_000L,

@@ -15,6 +15,7 @@ import com.callscope.app.domain.analytics.CallAnalyticsSnapshot
 import com.callscope.app.domain.analytics.CalendarPeriodMode
 import com.callscope.app.domain.analytics.CallingCalendarEngine
 import com.callscope.app.domain.analytics.CallingCalendarSnapshot
+import com.callscope.app.domain.analytics.WeeklyReportSnapshot
 import com.callscope.app.domain.backup.BackupCodec
 import com.callscope.app.domain.backup.BackupDocument
 import com.callscope.app.domain.backup.BackupParseResult
@@ -49,10 +50,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 data class CallArchiveUiState(
     val permissionState: CallLogPermissionState = CallLogPermissionState.NOT_REQUESTED,
@@ -84,6 +88,7 @@ data class CallArchiveUiState(
     val contactDirectory: ContactDirectorySnapshot = ContactDirectorySnapshot(),
     val simInventory: SimInventory = SimInventory(),
     val analytics: CallAnalyticsSnapshot? = null,
+    val weeklyReports: List<WeeklyReportSnapshot> = emptyList(),
     val syncStatus: SyncStatusSnapshot? = null,
     val backgroundSchedule: BackgroundSyncScheduleInfo = BackgroundSyncScheduleInfo(
         state = BackgroundScheduleState.NOT_SCHEDULED,
@@ -94,6 +99,33 @@ data class CallArchiveUiState(
     val backupStatusMessage: String? = null,
     val backupErrorMessage: String? = null,
     val errorMessage: String? = null,
+)
+
+private data class SearchFilterState(
+    val historyQuery: String = "",
+    val historyTypeFilter: HistoryCallTypeFilter = HistoryCallTypeFilter.ALL,
+    val historyDateFilter: HistoryDateFilter = HistoryDateFilter.ALL_TIME,
+    val historySimFilterAccountId: String? = null,
+    val contactsQuery: String = "",
+    val contactsSortOption: ContactSortOption = ContactSortOption.MOST_CALLS,
+)
+
+private data class AnalyticsComputeParams(
+    val maskNumbers: Boolean,
+    val selectedPeriod: AnalyticsPeriod,
+    val calendarMode: CalendarPeriodMode,
+    val calendarPeriodOffset: Int,
+    val osSimAccounts: Map<String, OsSimAccountInfo>,
+)
+
+private data class BaseComputedState(
+    val observed: RepoObservedState,
+    val resolvedRecords: List<ArchivedCallRecord>,
+    val simInventory: SimInventory,
+    val analytics: CallAnalyticsSnapshot?,
+    val weeklyReports: List<WeeklyReportSnapshot>,
+    val calendarSnapshot: CallingCalendarSnapshot?,
+    val allProfiles: List<ContactProfileSummary>,
 )
 
 private data class ControlState(
@@ -109,12 +141,6 @@ private data class ControlState(
     val selectedPeriod: AnalyticsPeriod = AnalyticsPeriod.THIRTY_DAYS,
     val calendarMode: CalendarPeriodMode = CalendarPeriodMode.MONTH,
     val calendarPeriodOffset: Int = 0,
-    val historyQuery: String = "",
-    val historyTypeFilter: HistoryCallTypeFilter = HistoryCallTypeFilter.ALL,
-    val historyDateFilter: HistoryDateFilter = HistoryDateFilter.ALL_TIME,
-    val historySimFilterAccountId: String? = null,
-    val contactsQuery: String = "",
-    val contactsSortOption: ContactSortOption = ContactSortOption.MOST_CALLS,
     val selectedContactKey: String? = null,
     val osSimAccounts: Map<String, OsSimAccountInfo> = emptyMap(),
     val pendingBackupDocument: BackupDocument? = null,
@@ -144,6 +170,7 @@ class CallArchiveViewModel(
 ) : ViewModel() {
 
     private val controlState = MutableStateFlow(ControlState())
+    private val searchFilterState = MutableStateFlow(SearchFilterState())
     private var lastForegroundSyncAttemptMs: Long = Long.MIN_VALUE
     private var hasRefreshedContactsThisSession = false
 
@@ -159,14 +186,23 @@ class CallArchiveViewModel(
         )
     }
 
-    val uiState: StateFlow<CallArchiveUiState> = combine(
-        controlState,
+    private val analyticsParams = controlState
+        .map { control ->
+            AnalyticsComputeParams(
+                maskNumbers = control.maskNumbers,
+                selectedPeriod = control.selectedPeriod,
+                calendarMode = control.calendarMode,
+                calendarPeriodOffset = control.calendarPeriodOffset,
+                osSimAccounts = control.osSimAccounts,
+            )
+        }
+        .distinctUntilChanged()
+
+    private val baseComputedState = combine(
         repoObservedState,
-        syncScheduler.observeBackgroundScheduleInfo(),
-        themePreferences.themeMode,
-    ) { control, observed, scheduleInfo, themeMode ->
+        analyticsParams,
+    ) { observed, params ->
         val now = clockEpochMs()
-        val dbInProgress = observed.syncStatus?.lastImportStatus == ImportStatus.IN_PROGRESS
         val directory = observed.directory
 
         val resolvedRecords = if (directory.lookupKeyByNumberKey.isEmpty()) {
@@ -176,7 +212,7 @@ class CallArchiveViewModel(
                 val identity = ContactAnalyticsEngine.resolveContactIdentity(
                     record = record,
                     directory = directory,
-                    maskNumbers = control.maskNumbers,
+                    maskNumbers = params.maskNumbers,
                 )
                 if (identity.hasContactName && identity.displayName != record.cachedName) {
                     record.copy(cachedName = identity.displayName)
@@ -189,73 +225,109 @@ class CallArchiveViewModel(
         val analytics = if (resolvedRecords.isNotEmpty()) {
             CallAnalyticsEngine.compute(
                 records = resolvedRecords,
-                period = control.selectedPeriod,
+                period = params.selectedPeriod,
                 nowEpochMs = now,
-                maskNumbersForTopList = control.maskNumbers,
+                maskNumbersForTopList = params.maskNumbers,
                 contactKeySelector = { rec ->
-                    ContactAnalyticsEngine.resolveContactIdentity(rec, directory, control.maskNumbers)
+                    ContactAnalyticsEngine.resolveContactIdentity(rec, directory, params.maskNumbers)
                 },
             )
         } else {
             null
         }
 
-        val simInventory = SimMetadataResolver.resolve(
-            records = resolvedRecords,
-            osAccounts = control.osSimAccounts,
-        )
-
-        val effectiveSimFilter = control.historySimFilterAccountId?.takeIf { accountId ->
-            simInventory.labelsByAccountId.containsKey(accountId)
+        val weeklyReports = if (resolvedRecords.isNotEmpty()) {
+            CallAnalyticsEngine.computeWeeklyReports(
+                records = resolvedRecords,
+                nowEpochMs = now,
+            )
+        } else {
+            emptyList()
         }
 
-        val filteredHistory = HistoryFilterEngine.filter(
+        val simInventory = SimMetadataResolver.resolve(
             records = resolvedRecords,
-            query = control.historyQuery,
-            typeFilter = control.historyTypeFilter,
-            dateFilter = control.historyDateFilter,
-            simFilterAccountId = effectiveSimFilter,
-            directory = directory,
-            nowEpochMs = now,
+            osAccounts = params.osSimAccounts,
         )
 
         val allProfiles = if (resolvedRecords.isNotEmpty()) {
             ContactAnalyticsEngine.buildProfiles(
                 records = resolvedRecords,
                 directory = directory,
-                maskNumbers = control.maskNumbers,
+                maskNumbers = params.maskNumbers,
                 query = "",
-                sortOption = control.contactsSortOption,
+                sortOption = ContactSortOption.MOST_CALLS,
             )
         } else {
             emptyList()
         }
 
-        val filteredProfiles = if (control.contactsQuery.isBlank()) {
-            allProfiles
-        } else {
-            ContactAnalyticsEngine.buildProfiles(
-                records = resolvedRecords,
-                directory = directory,
-                maskNumbers = control.maskNumbers,
-                query = control.contactsQuery,
-                sortOption = control.contactsSortOption,
-            )
-        }
-
-        val selectedProfile = control.selectedContactKey?.let { key ->
-            allProfiles.firstOrNull { it.contactKey == key }
-        }
-
         val calendarSnapshot = if (resolvedRecords.isNotEmpty()) {
             CallingCalendarEngine.build(
                 records = resolvedRecords,
-                mode = control.calendarMode,
-                periodOffset = control.calendarPeriodOffset,
+                mode = params.calendarMode,
+                periodOffset = params.calendarPeriodOffset,
                 nowEpochMs = now,
             )
         } else {
             null
+        }
+
+        BaseComputedState(
+            observed = observed,
+            resolvedRecords = resolvedRecords,
+            simInventory = simInventory,
+            analytics = analytics,
+            weeklyReports = weeklyReports,
+            calendarSnapshot = calendarSnapshot,
+            allProfiles = allProfiles,
+        )
+    }.flowOn(computationDispatcher)
+
+    val uiState: StateFlow<CallArchiveUiState> = combine(
+        combine(controlState, searchFilterState) { c, f -> c to f },
+        baseComputedState,
+        syncScheduler.observeBackgroundScheduleInfo(),
+        themePreferences.themeMode,
+    ) { (control, filters), base, scheduleInfo, themeMode ->
+        val now = clockEpochMs()
+        val observed = base.observed
+        val dbInProgress = observed.syncStatus?.lastImportStatus == ImportStatus.IN_PROGRESS
+
+        val effectiveSimFilter = filters.historySimFilterAccountId?.takeIf { accountId ->
+            base.simInventory.labelsByAccountId.containsKey(accountId)
+        }
+
+        val filteredHistory = HistoryFilterEngine.filter(
+            records = base.resolvedRecords,
+            query = filters.historyQuery,
+            typeFilter = filters.historyTypeFilter,
+            dateFilter = filters.historyDateFilter,
+            simFilterAccountId = effectiveSimFilter,
+            directory = observed.directory,
+            nowEpochMs = now,
+        )
+
+        val trimmedContactQuery = filters.contactsQuery.trim().lowercase(Locale.US)
+        val filteredProfilesBase = if (trimmedContactQuery.isEmpty()) {
+            base.allProfiles
+        } else {
+            base.allProfiles.filter { profile ->
+                profile.displayName.lowercase(Locale.US).contains(trimmedContactQuery) ||
+                    profile.calls.any { call ->
+                        call.rawNumber.lowercase(Locale.US).contains(trimmedContactQuery) ||
+                            (call.normalizedNumber?.lowercase(Locale.US)?.contains(trimmedContactQuery) == true)
+                    }
+            }
+        }
+        val sortedProfiles = when (filters.contactsSortOption) {
+            ContactSortOption.MOST_CALLS -> filteredProfilesBase
+            ContactSortOption.MOST_DURATION -> filteredProfilesBase.sortedByDescending { it.totalDurationSeconds }
+            ContactSortOption.RECENT -> filteredProfilesBase.sortedByDescending { it.lastCallEpochMs }
+        }
+
+        val selectedProfile = control.selectedContactKey?.let { key ->
+            base.allProfiles.firstOrNull { it.contactKey == key }
         }
 
         CallArchiveUiState(
@@ -272,22 +344,23 @@ class CallArchiveViewModel(
             selectedPeriod = control.selectedPeriod,
             calendarMode = control.calendarMode,
             calendarPeriodOffset = control.calendarPeriodOffset,
-            calendarSnapshot = calendarSnapshot,
-            historyQuery = control.historyQuery,
-            historyTypeFilter = control.historyTypeFilter,
-            historyDateFilter = control.historyDateFilter,
+            calendarSnapshot = base.calendarSnapshot,
+            historyQuery = filters.historyQuery,
+            historyTypeFilter = filters.historyTypeFilter,
+            historyDateFilter = filters.historyDateFilter,
             historySimFilterAccountId = effectiveSimFilter,
-            contactsQuery = control.contactsQuery,
-            contactsSortOption = control.contactsSortOption,
+            contactsQuery = filters.contactsQuery,
+            contactsSortOption = filters.contactsSortOption,
             selectedContactKey = control.selectedContactKey,
-            totalArchivedCount = resolvedRecords.size,
-            archivedRecords = resolvedRecords,
+            totalArchivedCount = base.resolvedRecords.size,
+            archivedRecords = base.resolvedRecords,
             filteredHistoryRecords = filteredHistory,
-            contactProfiles = filteredProfiles,
+            contactProfiles = sortedProfiles,
             selectedContactProfile = selectedProfile,
-            contactDirectory = directory,
-            simInventory = simInventory,
-            analytics = analytics,
+            contactDirectory = observed.directory,
+            simInventory = base.simInventory,
+            analytics = base.analytics,
+            weeklyReports = base.weeklyReports,
             syncStatus = observed.syncStatus,
             backgroundSchedule = scheduleInfo,
             pendingBackupDocument = control.pendingBackupDocument,
@@ -427,19 +500,19 @@ class CallArchiveViewModel(
     }
 
     fun updateHistoryQuery(query: String) {
-        controlState.update { it.copy(historyQuery = query) }
+        searchFilterState.update { it.copy(historyQuery = query) }
     }
 
     fun selectHistoryTypeFilter(filter: HistoryCallTypeFilter) {
-        controlState.update { it.copy(historyTypeFilter = filter) }
+        searchFilterState.update { it.copy(historyTypeFilter = filter) }
     }
 
     fun selectHistoryDateFilter(filter: HistoryDateFilter) {
-        controlState.update { it.copy(historyDateFilter = filter) }
+        searchFilterState.update { it.copy(historyDateFilter = filter) }
     }
 
     fun selectHistorySimFilter(accountId: String?) {
-        controlState.update { it.copy(historySimFilterAccountId = accountId) }
+        searchFilterState.update { it.copy(historySimFilterAccountId = accountId) }
     }
 
     fun exportBackupToUri(uri: Uri) {
@@ -582,11 +655,11 @@ class CallArchiveViewModel(
     }
 
     fun updateContactsQuery(query: String) {
-        controlState.update { it.copy(contactsQuery = query) }
+        searchFilterState.update { it.copy(contactsQuery = query) }
     }
 
     fun selectContactsSortOption(option: ContactSortOption) {
-        controlState.update { it.copy(contactsSortOption = option) }
+        searchFilterState.update { it.copy(contactsSortOption = option) }
     }
 
     fun selectContactProfile(contactKey: String?) {

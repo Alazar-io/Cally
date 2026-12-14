@@ -84,3 +84,27 @@ data class CallAnalyticsSnapshot(
     val busiestDay: LocalDate?,
     val activeMonth: YearMonth?,
 )
+
+data class WeeklyDayBucket(
+    val date: LocalDate,
+    val letterLabel: String,
+    val shortDayName: String,
+    val callCount: Int,
+    val totalDurationSeconds: Long,
+)
+
+data class WeeklyReportSnapshot(
+    val isoWeekNumber: Int,
+    val weekPillLabel: String,
+    val dateRangeLabel: String,
+    val dailyBuckets: List<WeeklyDayBucket>,
+    val totalDurationSeconds: Long,
+    val dailyAverageDurationSeconds: Long,
+    val totalCalls: Int,
+    val incomingDurationSeconds: Long,
+    val outgoingDurationSeconds: Long,
+    val incomingCount: Int,
+    val outgoingCount: Int,
+    val missedCount: Int,
+    val previousWeeksAverageDurationSeconds: Long,
+)

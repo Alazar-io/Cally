@@ -25,6 +25,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +60,14 @@ fun ContactsScreen(
     modifier: Modifier = Modifier,
 ) {
     val selected = uiState.selectedContactProfile
+
+    // Local synchronous IME buffer so typing never lags/reverses during background list filtering
+    var localSearchQuery by rememberSaveable { mutableStateOf(uiState.contactsQuery) }
+    LaunchedEffect(uiState.contactsQuery) {
+        if (uiState.contactsQuery.isEmpty() && localSearchQuery.isNotEmpty()) {
+            localSearchQuery = ""
+        }
+    }
 
     BackHandler(enabled = selected != null) {
         onSelectProfile(null)
@@ -147,8 +160,11 @@ fun ContactsScreen(
         } else {
             item(key = "contacts_search") {
                 OutlinedTextField(
-                    value = uiState.contactsQuery,
-                    onValueChange = onQueryChange,
+                    value = localSearchQuery,
+                    onValueChange = { updated ->
+                        localSearchQuery = updated
+                        onQueryChange(updated)
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
@@ -158,8 +174,13 @@ fun ContactsScreen(
                     ),
                     placeholder = { Text("Search contacts or numbers") },
                     trailingIcon = {
-                        if (uiState.contactsQuery.isNotEmpty()) {
-                            TextButton(onClick = { onQueryChange("") }) {
+                        if (localSearchQuery.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    localSearchQuery = ""
+                                    onQueryChange("")
+                                },
+                            ) {
                                 Text("Clear")
                             }
                         }
