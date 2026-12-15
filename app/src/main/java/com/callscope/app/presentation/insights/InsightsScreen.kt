@@ -145,15 +145,15 @@ fun InsightsScreen(
                 }
             }
 
-            // 2. Daily Archive Heatmap + Weekly 24h AM/PM Rhythm (with standardized filters)
+            // 2. Weekly Activity Heatmap (7×24 AM/PM with 1-tap filters)
             item(key = "insights_heatmap_header") {
                 CallySectionHeader(
-                    title = "Activity Heatmap",
-                    subtitle = "Daily archive grid & weekly 24h AM/PM rhythm",
+                    title = "Weekly Activity Heatmap",
+                    subtitle = "When during the week & AM/PM hours your calls happen",
                 )
             }
 
-            item(key = "insights_github_heatmap") {
+            item(key = "insights_weekly_heatmap") {
                 ActivityHeatmapCard(
                     records = uiState.archivedRecords,
                     selectedPeriod = uiState.selectedPeriod,

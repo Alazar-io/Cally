@@ -52,7 +52,6 @@ import com.callscope.app.presentation.components.CallScopeCard
 import com.callscope.app.presentation.components.CallySectionHeader
 import com.callscope.app.presentation.components.ChartDisplayStyle
 import com.callscope.app.presentation.components.PatternTrendChart
-import com.callscope.app.presentation.components.WeekdayHourHeatmap
 import com.callscope.app.presentation.components.WeeklyWellbeingSection
 import com.callscope.app.presentation.calls.CallsSubTab
 import com.callscope.app.presentation.m1.CallArchiveUiState
@@ -311,7 +310,6 @@ class CallyUiRenderTest {
                 outFile = File(outDir, "cally_insights_heatmap.png"),
             ) {
                 CallScopeTheme(themeMode = ThemeMode.DARK) {
-                    val analytics = sampleState.analytics!!
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background,
@@ -320,25 +318,35 @@ class CallyUiRenderTest {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 16.dp, vertical = 28.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
                             CallySectionHeader(
-                                title = "Activity Heatmap",
-                                subtitle = "Daily archive grid & weekly 24h AM/PM rhythm",
+                                title = "Weekly Activity Heatmap",
+                                subtitle = "Forest Dark — 1-tap Direction, Period & Calls/Talk Time filters",
                             )
                             com.callscope.app.presentation.components.ActivityHeatmapCard(
                                 records = sampleState.archivedRecords,
                                 selectedPeriod = sampleState.selectedPeriod,
                             )
-                            CallySectionHeader(
-                                title = "Weekly Rhythm (AM/PM)",
-                                subtitle = "Day × Hour local-time slot breakdown",
-                            )
-                            CallScopeCard {
-                                WeekdayHourHeatmap(
-                                    heatmapCounts = analytics.heatmapCounts,
-                                    maxCount = analytics.maxHeatmapCount,
-                                )
+                            CallScopeTheme(themeMode = ThemeMode.LIGHT) {
+                                Surface(
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                                    color = MaterialTheme.colorScheme.background,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        CallySectionHeader(
+                                            title = "Light Theme Preview",
+                                            subtitle = "AM/PM Weekly 24h grid",
+                                        )
+                                        com.callscope.app.presentation.components.ActivityHeatmapCard(
+                                            records = sampleState.archivedRecords,
+                                            selectedPeriod = sampleState.selectedPeriod,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
