@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CallScope"
+rootProject.name = "Cally"
 include(":app")

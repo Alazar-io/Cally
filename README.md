@@ -2,46 +2,50 @@
 
 **Your calls. Your patterns. Your insights.**
 
-CALLY (formerly CallScope) is a private, offline-first Android call analytics application that preserves cellular call records locally and turns them into clear trends, interactive activity patterns, and contact-level insights.
+CALLY is a private, offline-first native Android application that archives your cellular call history locally and turns it into clear activity statistics, interactive charts, heatmaps, and contact-level insights.
 
-## Product goals
+---
 
-- Preserve call history locally beyond the retention window of Android's system call log.
-- Show call duration, call counts, trends, and contact-level statistics.
-- Make call history searchable and easy to explore.
-- Support dual-SIM devices where Android exposes the relevant metadata.
-- Provide local backup and restore.
-- Offer a polished, minimal interface with light and dark themes.
+## Principles
 
-## Product principles
+- **Privacy-First:** Zero `INTERNET` permission in the manifest. No accounts, no cloud backend, no ads, and no telemetry.
+- **Offline-First:** Every import, filter, chart, heatmap, and backup runs strictly on-device.
+- **Long-Term Retention:** Android's system call log overwrites old entries past its device limit (e.g., `2,000` calls on One UI). CALLY archives records in a local Room database so your history stays preserved across time.
+- **Deterministic & Honest Analytics:** Zero-duration outgoing attempts are separated from completed conversations, never inflated into talk-time averages or synthetic stats.
+- **Minimalist Craft:** Unified Forest-Emerald & Chartreuse-Lime identity across tailored **Light** and **Forest Dark** themes, with `Outfit` and `DM Sans` typography.
 
-- Privacy-first: no account, cloud backend, advertising, or third-party analytics.
-- Offline-first: core functionality works without an internet connection.
-- Reliable: synchronization must be repeatable and must not create duplicate records.
-- Transparent: permissions and data handling are clearly explained.
-- Compatible: support a broad range of Android versions and manufacturers where platform restrictions permit.
+---
 
-## Technology direction
+## Features
 
-- Kotlin
-- Jetpack Compose and Material 3
-- Room / SQLite
-- MVVM with repositories
-- Kotlin Coroutines and Flow
-- WorkManager for deferred background synchronization
-- Android Call Log and Contacts APIs
+- **Overview:** Timeframe selector (`7D · 30D · 90D · All`), talk-time hero card with period-over-period delta, clickable frequent contacts, interactive Weekly Report (`Bars / Line` + daily caller drill-down), Dual-SIM breakdown (where exposed by Android), and recent activity preview.
+- **Calls (`Timeline | People`):** Unified workspace combining a searchable chronological call timeline (`Date Range`, `Call Type`, and `SIM` bottom-sheet filters) with multi-number per-person contact profiles and stats.
+- **Insights:**
+  - **Calling Activity Calendar:** `Week · Month · Qtr` grid with daily totals, missed-call indicators, and tap-to-inspect day summaries.
+  - **Weekly Activity Heatmap:** `7×24` AM/PM rhythm (`12 AM – 11 PM`) with 1-tap **`Calls | Talk Time`**, **`All | Incoming | Outgoing | Missed`**, and **`7D · 30D · 90D · Full`** controls.
+  - **Facts About You:** Conversational story highlights covering your busiest hour, weekday, calendar date, month, longest chat, and period delta.
+  - **Calling Patterns & Longest Conversations:** AM/PM hourly curves, monthly trends, outcome mix (`Donut / Stacked`), and top record calls.
+- **Settings & Local Backup:** Theme selector (`System`, `Light`, `Dark`), privacy number masking, sync diagnostics/controls, and versioned local JSON backup & restore with SHA-256 integrity verification.
 
-Dependencies should be added only when they serve an approved requirement.
+---
 
-## Project structure
+## Tech Stack
+
+- **Language & Build:** Kotlin `2.2.10`, Java `17`, Android Gradle Plugin `9.1.0`, KSP `2.3.6`, Gradle `9.3.1`
+- **Android SDK:** `minSdk 26` (Android 8.0) – `targetSdk 36`
+- **UI & Visualization:** Jetpack Compose (BOM `2025.12.00`), Material 3, custom Compose `Canvas` charts/heatmaps, Compose animations
+- **Architecture:** MVVM (`Lifecycle 2.9.0`, `StateFlow` / Kotlin `Flow`) + Repository pattern
+- **Persistence & Background Work:** Room `2.8.5` (SQLite with non-destructive versioned migrations), WorkManager `2.12.0`, foreground `ContentObserver`
+- **Platform APIs:** `CallLog.Calls`, `ContactsContract`, `SubscriptionManager` / `TelecomManager`, Storage Access Framework
+
+---
+
+## Project Structure
 
 ```text
-CallScope/
+Cally/
 ├── README.md
-├── PROJECT_SPEC.md
-├── ARCHITECTURE.md
-├── DEVELOPMENT_PLAN.md
-├── DECISIONS.md
+├── INSTALL.md
 ├── settings.gradle.kts
 ├── build.gradle.kts
 ├── gradle.properties
@@ -51,35 +55,21 @@ CallScope/
 │   └── libs.versions.toml
 └── app/
     ├── build.gradle.kts
+    ├── schemas/
     └── src/
         ├── main/
-        │   ├── AndroidManifest.xml
-        │   ├── java/com/callscope/app/
-        │   └── res/
-        └── test/
+        ├── test/
+        └── androidTest/
 ```
 
-The exact source package structure may grow as features are implemented. Keep the five project documents at the repository root. Do not create unnecessary Gradle modules.
+---
 
-## Development workflow
+## Build & Verify
 
-Work in small, reviewable milestones. For each milestone:
+Run JVM unit tests and build the debug APK:
 
-1. Inspect the current project before changing it.
-2. Implement only the approved scope.
-3. Run builds and relevant tests.
-4. Report changed files, dependencies, test evidence, and limitations.
-5. Update the project documentation.
-6. Commit completed work to Git when configured.
+```powershell
+.\gradlew.bat testDebugUnitTest assembleDebug
+```
 
-Do not proceed to the next milestone without review and approval.
-
-## Current status
-
-**Milestone 7 — Compatibility, polish, and APK release — completed (`1.0.0`, `versionCode = 8`).**
-
-- Room `2.8.5` (`CallScopeDatabase` **v3**, with `MIGRATION_1_2`, `MIGRATION_2_3`, exported schemas `1.json`–`3.json`, zero-cloud `dataExtractionRules`, and `allowBackup="false"`) stores `call_records`, `sync_metadata`, `contacts`, and `phone_number_mappings`.
-- Adaptive launcher icon, screen-reader `semantics` labels on all custom Compose `Canvas` charts, horizontally scrollable chip strips for large text-scaling compatibility, R8 minification & resource shrinking enabled on `release` (`app-release-unsigned.apk`), and full tester/install documentation in [`INSTALL.md`](INSTALL.md).
-- Latest verified test suite: **35 JVM unit tests** (`0` failures, `0` skipped) and **18 Android instrumented tests on Samsung `SM-A155F` (Android 15)** (`0` failures, `0` skipped).
-
-See `DEVELOPMENT_PLAN.md`, `ARCHITECTURE.md`, and `DECISIONS.md`.
+See [`INSTALL.md`](INSTALL.md) for ADB and direct APK installation instructions (including Android 13+ Restricted Settings steps).
