@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,13 +20,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,18 +45,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.callscope.app.R
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.analytics.AnalyticsPeriod
 import com.callscope.app.domain.analytics.ContributionDayCell
 import com.callscope.app.domain.analytics.ContributionHeatmapEngine
 import com.callscope.app.domain.analytics.ContributionHeatmapSnapshot
+import com.callscope.app.domain.analytics.HeatmapIntensityMetric
 import com.callscope.app.domain.analytics.HeatmapRangeFilter
 import com.callscope.app.domain.analytics.HeatmapTypeFilter
 import com.callscope.app.domain.model.ArchivedCallRecord
+import com.callscope.app.presentation.theme.CallScopeSpacing
 import com.callscope.app.presentation.theme.LocalSemanticCallColors
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -60,12 +71,17 @@ import java.util.Locale
 
 private val ContributionDateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
+private val ArchiveSpanDateFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+private val ArchiveSpanShortFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
 private enum class HeatmapViewMode(val label: String) {
     DAILY_GRID("Daily Grid"),
     WEEKLY_24H("Weekly 24h"),
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivityHeatmapCard(
     records: List<ArchivedCallRecord>,
@@ -79,14 +95,14 @@ fun ActivityHeatmapCard(
 
     var viewMode by rememberSaveable { mutableStateOf(HeatmapViewMode.DAILY_GRID) }
     var selectedTypeFilter by rememberSaveable { mutableStateOf(HeatmapTypeFilter.ALL) }
-    var typeMenuExpanded by remember { mutableStateOf(false) }
-    // Default to FULL archive so single-quarter/multi-month archives fill cleanly without empty padding
+    var selectedMetric by rememberSaveable { mutableStateOf(HeatmapIntensityMetric.CALLS) }
     var rangeKey by rememberSaveable { mutableStateOf("FULL") }
-    var weeklyPeriod by rememberSaveable { mutableStateOf(selectedPeriod) }
+    var filterSheetOpen by remember { mutableStateOf(false) }
 
     val activeRangeFilter = remember(rangeKey) {
         when {
-            rangeKey == "3M" -> HeatmapRangeFilter.Last3Months
+            rangeKey == "30D" -> HeatmapRangeFilter.Last30Days
+            rangeKey == "90D" -> HeatmapRangeFilter.Last90Days
             rangeKey == "6M" -> HeatmapRangeFilter.Last6Months
             rangeKey == "1Y" -> HeatmapRangeFilter.Last12Months
             rangeKey.startsWith("YEAR_") -> {
@@ -98,22 +114,52 @@ fun ActivityHeatmapCard(
         }
     }
 
-    val contributionSnapshot = remember(records, activeRangeFilter, selectedTypeFilter) {
+    val contributionSnapshot = remember(records, activeRangeFilter, selectedTypeFilter, selectedMetric) {
         ContributionHeatmapEngine.computeContributionGrid(
             records = records,
             rangeFilter = activeRangeFilter,
             typeFilter = selectedTypeFilter,
+            intensityMetric = selectedMetric,
             zoneId = zoneId,
         )
     }
 
-    val weeklyMatrix = remember(records, weeklyPeriod, selectedTypeFilter) {
+    val weeklySnapshot = remember(records, activeRangeFilter, selectedTypeFilter, selectedMetric) {
         ContributionHeatmapEngine.computeWeeklyHourMatrix(
             records = records,
-            period = weeklyPeriod,
+            rangeFilter = activeRangeFilter,
             typeFilter = selectedTypeFilter,
+            intensityMetric = selectedMetric,
             zoneId = zoneId,
         )
+    }
+
+    val activeFilterCount = remember(rangeKey, selectedTypeFilter, selectedMetric) {
+        var count = 0
+        if (rangeKey != "FULL") count++
+        if (selectedTypeFilter != HeatmapTypeFilter.ALL) count++
+        if (selectedMetric != HeatmapIntensityMetric.CALLS) count++
+        count
+    }
+
+    val resetAllFilters: () -> Unit = {
+        rangeKey = "FULL"
+        selectedTypeFilter = HeatmapTypeFilter.ALL
+        selectedMetric = HeatmapIntensityMetric.CALLS
+    }
+
+    val archiveSpanText = remember(contributionSnapshot.earliestArchiveDate, contributionSnapshot.latestArchiveDate) {
+        val start = contributionSnapshot.earliestArchiveDate
+        val end = contributionSnapshot.latestArchiveDate
+        if (start != null && end != null) {
+            if (start.year == end.year) {
+                "${ArchiveSpanShortFormatter.format(start)} – ${ArchiveSpanDateFormatter.format(end)}"
+            } else {
+                "${ArchiveSpanDateFormatter.format(start)} – ${ArchiveSpanDateFormatter.format(end)}"
+            }
+        } else {
+            "No local archive yet"
+        }
     }
 
     val semantic = LocalSemanticCallColors.current
@@ -134,18 +180,13 @@ fun ActivityHeatmapCard(
                     text = if (viewMode == HeatmapViewMode.DAILY_GRID) {
                         "${contributionSnapshot.totalCalls} calls • ${DurationFormatter.formatSpacedHoursMinutes(contributionSnapshot.totalDurationSeconds)}"
                     } else {
-                        val totalWeekly = weeklyMatrix.first.values.sum()
-                        "$totalWeekly calls • ${weeklyPeriod.label}"
+                        "${weeklySnapshot.totalCalls} calls • ${DurationFormatter.formatSpacedHoursMinutes(weeklySnapshot.totalDurationSeconds)}"
                     },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = if (viewMode == HeatmapViewMode.DAILY_GRID) {
-                        "${contributionSnapshot.activeDays} active days • ${contributionSnapshot.rangeFilter.label}"
-                    } else {
-                        "Weekly Day × AM/PM Hour rhythm"
-                    },
+                    text = "Local archive: $archiveSpanText",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -176,99 +217,104 @@ fun ActivityHeatmapCard(
             }
         }
 
-        // Standard 2-part filter bar: Call-Type dropdown on left, clean Range selector on right
+        // Modern single-row compact filter bar (matches History's acclaimed Filters + 1-tap chips UX)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box {
-                val typeFiltered = selectedTypeFilter != HeatmapTypeFilter.ALL
-                Surface(
-                    onClick = { typeMenuExpanded = true },
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (typeFiltered) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                    },
-                    border = if (!typeFiltered && isLight) {
-                        BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    } else {
-                        null
-                    },
+            Surface(
+                onClick = { filterSheetOpen = true },
+                shape = RoundedCornerShape(16.dp),
+                color = if (activeFilterCount > 0) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                },
+                border = if (activeFilterCount == 0 && isLight) {
+                    BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f))
+                } else {
+                    null
+                },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_filter),
+                        contentDescription = "Heatmap filters",
+                        modifier = Modifier.size(15.dp),
+                        tint = if (activeFilterCount > 0) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
                     Text(
-                        text = "${selectedTypeFilter.label} ▾",
+                        text = if (activeFilterCount > 0) "Filters • $activeFilterCount" else "Filters",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (typeFiltered) {
+                        color = if (activeFilterCount > 0) {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurface
                         },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     )
-                }
-
-                DropdownMenu(
-                    expanded = typeMenuExpanded,
-                    onDismissRequest = { typeMenuExpanded = false },
-                ) {
-                    HeatmapTypeFilter.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = if (option == selectedTypeFilter) "✓  ${option.label}" else option.label,
-                                    fontWeight = if (option == selectedTypeFilter) FontWeight.Bold else FontWeight.Normal,
-                                )
-                            },
-                            onClick = {
-                                selectedTypeFilter = option
-                                typeMenuExpanded = false
-                            },
-                        )
-                    }
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (viewMode == HeatmapViewMode.DAILY_GRID) {
-                    val rangeOptions = buildList {
-                        add("3M" to "3M")
-                        add("6M" to "6M")
-                        add("1Y" to "1Y")
-                        if (availableYears.size > 1) {
-                            availableYears.forEach { year ->
-                                add("YEAR_$year" to year.toString())
-                            }
-                        }
-                        add("FULL" to "Full")
+            // Quick 1-tap toggle for Call Count vs Talk Time intensity
+            val durationActive = selectedMetric == HeatmapIntensityMetric.DURATION
+            QuickHeatmapPill(
+                label = if (durationActive) "Talk Time ×" else "Talk Time",
+                active = durationActive,
+                isLight = isLight,
+                onClick = {
+                    selectedMetric = if (durationActive) {
+                        HeatmapIntensityMetric.CALLS
+                    } else {
+                        HeatmapIntensityMetric.DURATION
                     }
-                    rangeOptions.forEach { (key, label) ->
-                        HeatmapFilterChip(
-                            label = label,
-                            selected = rangeKey == key,
-                            isLight = isLight,
-                            onClick = { rangeKey = key },
-                        )
-                    }
-                } else {
-                    AnalyticsPeriod.entries.forEach { period ->
-                        val chipLabel = if (period == AnalyticsPeriod.ALL_TIME) "Max" else period.label
-                        HeatmapFilterChip(
-                            label = chipLabel,
-                            selected = weeklyPeriod == period,
-                            isLight = isLight,
-                            onClick = { weeklyPeriod = period },
-                        )
-                    }
+                },
+            )
+
+            // Active non-default range badge (removable in 1 tap)
+            if (rangeKey != "FULL") {
+                QuickHeatmapPill(
+                    label = "${activeRangeFilter.label} ×",
+                    active = true,
+                    isLight = isLight,
+                    onClick = { rangeKey = "FULL" },
+                )
+            }
+
+            // 1-tap Call Direction pills (tap to focus Incoming / Outgoing / Missed; tap again to clear)
+            listOf(
+                HeatmapTypeFilter.INCOMING,
+                HeatmapTypeFilter.OUTGOING,
+                HeatmapTypeFilter.MISSED,
+            ).forEach { dir ->
+                val isDirActive = selectedTypeFilter == dir
+                QuickHeatmapPill(
+                    label = if (isDirActive) "${dir.label} ×" else dir.label,
+                    active = isDirActive,
+                    isLight = isLight,
+                    onClick = {
+                        selectedTypeFilter = if (isDirActive) HeatmapTypeFilter.ALL else dir
+                    },
+                )
+            }
+
+            if (activeFilterCount > 0) {
+                TextButton(onClick = resetAllFilters) {
+                    Text(
+                        text = "Clear",
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
             }
         }
@@ -277,48 +323,222 @@ fun ActivityHeatmapCard(
             DailyArchiveContributionGrid(snapshot = contributionSnapshot)
         } else {
             WeekdayHourHeatmap(
-                heatmapCounts = weeklyMatrix.first,
-                maxCount = weeklyMatrix.second,
+                heatmapCounts = weeklySnapshot.countsBySlot,
+                maxCount = weeklySnapshot.countsBySlot.values.maxOrNull() ?: 0,
+                durationsBySlot = weeklySnapshot.durationsBySlot,
+                byDuration = selectedMetric == HeatmapIntensityMetric.DURATION,
+                maxDurationSeconds = weeklySnapshot.maxValue,
+            )
+        }
+    }
+
+    if (filterSheetOpen) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { filterSheetOpen = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.background,
+        ) {
+            HeatmapFilterSheetContent(
+                initialRangeKey = rangeKey,
+                initialTypeFilter = selectedTypeFilter,
+                initialMetric = selectedMetric,
+                availableYears = availableYears,
+                archiveSpanText = archiveSpanText,
+                totalArchivedRecords = records.size,
+                onApply = { newRange, newType, newMetric ->
+                    rangeKey = newRange
+                    selectedTypeFilter = newType
+                    selectedMetric = newMetric
+                    filterSheetOpen = false
+                },
+                onResetAll = {
+                    resetAllFilters()
+                    filterSheetOpen = false
+                },
             )
         }
     }
 }
 
 @Composable
-private fun HeatmapFilterChip(
+private fun QuickHeatmapPill(
     label: String,
-    selected: Boolean,
+    active: Boolean,
     isLight: Boolean,
     onClick: () -> Unit,
 ) {
     val semantic = LocalSemanticCallColors.current
-    FilterChip(
-        selected = selected,
+    Surface(
         onClick = onClick,
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            )
-        },
         shape = RoundedCornerShape(16.dp),
-        border = if (!selected && isLight) {
-            FilterChipDefaults.filterChipBorder(
-                enabled = true,
-                selected = false,
-                borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-            )
+        color = when {
+            active && isLight -> semantic.heroContainer
+            active -> semantic.accentLime
+            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f)
+        },
+        border = if (!active && isLight) {
+            BorderStroke(0.65.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
         } else {
             null
         },
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
-            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            selectedContainerColor = if (isLight) semantic.heroContainer else semantic.accentLime,
-            selectedLabelColor = if (isLight) Color.White else semantic.onAccentLime,
-        ),
-    )
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = when {
+                active && isLight -> Color.White
+                active -> semantic.onAccentLime
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HeatmapFilterSheetContent(
+    initialRangeKey: String,
+    initialTypeFilter: HeatmapTypeFilter,
+    initialMetric: HeatmapIntensityMetric,
+    availableYears: List<Int>,
+    archiveSpanText: String,
+    totalArchivedRecords: Int,
+    onApply: (String, HeatmapTypeFilter, HeatmapIntensityMetric) -> Unit,
+    onResetAll: () -> Unit,
+) {
+    var draftRange by remember(initialRangeKey) { mutableStateOf(initialRangeKey) }
+    var draftType by remember(initialTypeFilter) { mutableStateOf(initialTypeFilter) }
+    var draftMetric by remember(initialMetric) { mutableStateOf(initialMetric) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = CallScopeSpacing.lg)
+            .padding(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Heatmap Filters",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            TextButton(onClick = onResetAll) {
+                Text("Reset All")
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Color Intensity By",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HeatmapIntensityMetric.entries.forEach { metric ->
+                    FilterChip(
+                        selected = draftMetric == metric,
+                        onClick = { draftMetric = metric },
+                        label = { Text(metric.label) },
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Call Direction",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HeatmapTypeFilter.entries.forEach { typeFilter ->
+                    FilterChip(
+                        selected = draftType == typeFilter,
+                        onClick = { draftType = typeFilter },
+                        label = { Text(typeFilter.label) },
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Date Range",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val rangeChoices = buildList {
+                add("FULL" to "Entire Archive")
+                add("30D" to "Last 30 Days")
+                add("90D" to "Last 90 Days")
+                add("6M" to "Last 6 Months")
+                add("1Y" to "Last 12 Months")
+                if (availableYears.size > 1) {
+                    availableYears.forEach { year -> add("YEAR_$year" to year.toString()) }
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                rangeChoices.forEach { (key, label) ->
+                    FilterChip(
+                        selected = draftRange == key,
+                        onClick = { draftRange = key },
+                        label = { Text(label) },
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                }
+            }
+            Text(
+                text = "Archive coverage: $archiveSpanText ($totalArchivedRecords calls).",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Button(
+            onClick = { onApply(draftRange, draftType, draftMetric) },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Apply Heatmap Filters")
+        }
+    }
 }
 
 @Composable
@@ -336,9 +556,14 @@ private fun DailyArchiveContributionGrid(snapshot: ContributionHeatmapSnapshot) 
     val cellSize = 12.dp
     val cellGap = 3.dp
     val columnStep = cellSize + cellGap
-    val safeMax = snapshot.maxDailyCalls.coerceAtLeast(1)
+    val safeMax = snapshot.maxCellValue.coerceAtLeast(1L)
 
-    var selectedDate by remember(snapshot.rangeFilter, snapshot.typeFilter, snapshot.defaultSelectedDate) {
+    var selectedDate by remember(
+        snapshot.rangeFilter,
+        snapshot.typeFilter,
+        snapshot.intensityMetric,
+        snapshot.defaultSelectedDate,
+    ) {
         mutableStateOf(snapshot.defaultSelectedDate)
     }
 
@@ -454,7 +679,7 @@ private fun DailyArchiveContributionGrid(snapshot: ContributionHeatmapSnapshot) 
                         var lastShownXIndex = -10
                         snapshot.weeks.forEachIndexed { idx, col ->
                             val lbl = col.monthHeaderLabel
-                            if (lbl != null && (idx - lastShownXIndex) >= 3) {
+                            if (lbl != null && (idx - lastShownXIndex) >= 2) {
                                 lastShownXIndex = idx
                                 Text(
                                     text = lbl,
@@ -473,9 +698,13 @@ private fun DailyArchiveContributionGrid(snapshot: ContributionHeatmapSnapshot) 
                                     if (!cell.isInRange || cell.isFuture) {
                                         Spacer(modifier = Modifier.size(cellSize))
                                     } else {
-                                        val ratio = cell.callCount.toFloat() / safeMax.toFloat()
+                                        val metricVal = when (snapshot.intensityMetric) {
+                                            HeatmapIntensityMetric.CALLS -> cell.callCount.toLong()
+                                            HeatmapIntensityMetric.DURATION -> cell.totalDurationSeconds
+                                        }
+                                        val ratio = metricVal.toFloat() / safeMax.toFloat()
                                         val fillColor = when {
-                                            cell.callCount == 0 -> emptyColor
+                                            metricVal <= 0L -> emptyColor
                                             ratio >= 0.78f -> peakColor
                                             ratio >= 0.52f -> level3
                                             ratio >= 0.25f -> level2

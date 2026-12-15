@@ -69,18 +69,19 @@ class ContributionHeatmapEngineTest {
         assertEquals(1020L, snap.totalDurationSeconds)
         assertEquals(3, snap.activeDays)
         assertEquals(3, snap.longestStreakDays) // Dec 6, 7, 8
-        assertEquals(2, snap.maxDailyCalls)
+        assertEquals(2L, snap.maxCellValue)
         assertTrue(snap.weeks.any { it.monthHeaderLabel == "Dec" })
     }
 
     @Test
-    fun `supports multi-year AllTime and specific year with type filters`() {
+    fun `supports multi-year AllTime, Oct-Dec month labels, duration scaling, and filters`() {
         val now = epoch(2026, 12, 15, 18)
         val records = listOf(
             call(1, epoch(2024, 3, 10), CallTypeKind.Incoming, 400L),
             call(2, epoch(2025, 7, 20), CallTypeKind.Outgoing, 200L),
-            call(3, epoch(2026, 12, 14), CallTypeKind.Missed, 0L),
-            call(4, epoch(2026, 12, 15), CallTypeKind.Outgoing, 500L),
+            call(3, epoch(2026, 10, 28), CallTypeKind.Incoming, 150L),
+            call(4, epoch(2026, 12, 14), CallTypeKind.Missed, 0L),
+            call(5, epoch(2026, 12, 15), CallTypeKind.Outgoing, 500L),
         )
 
         val allTimeAll = ContributionHeatmapEngine.computeContributionGrid(
@@ -90,18 +91,23 @@ class ContributionHeatmapEngineTest {
             nowEpochMs = now,
             zoneId = utc,
         )
-        assertEquals(4, allTimeAll.totalCalls)
+        assertEquals(5, allTimeAll.totalCalls)
         assertTrue(allTimeAll.weeks.size > 100)
+        assertTrue(allTimeAll.weeks.any { it.monthHeaderLabel == "Oct" })
+        assertTrue(allTimeAll.weeks.any { it.monthHeaderLabel == "Nov" })
+        assertTrue(allTimeAll.weeks.any { it.monthHeaderLabel == "Dec" })
 
-        val outgoingOnly = ContributionHeatmapEngine.computeContributionGrid(
+        val outgoingDuration = ContributionHeatmapEngine.computeContributionGrid(
             records = records,
             rangeFilter = HeatmapRangeFilter.AllTime,
             typeFilter = HeatmapTypeFilter.OUTGOING,
+            intensityMetric = HeatmapIntensityMetric.DURATION,
             nowEpochMs = now,
             zoneId = utc,
         )
-        assertEquals(2, outgoingOnly.totalCalls)
-        assertEquals(700L, outgoingOnly.totalDurationSeconds)
+        assertEquals(2, outgoingDuration.totalCalls)
+        assertEquals(700L, outgoingDuration.totalDurationSeconds)
+        assertEquals(500L, outgoingDuration.maxCellValue)
 
         val year2024Only = ContributionHeatmapEngine.computeContributionGrid(
             records = records,
@@ -113,19 +119,19 @@ class ContributionHeatmapEngineTest {
         assertEquals(1, year2024Only.totalCalls)
         assertEquals(400L, year2024Only.totalDurationSeconds)
 
-        val last3Months = ContributionHeatmapEngine.computeContributionGrid(
+        val last90Days = ContributionHeatmapEngine.computeContributionGrid(
             records = records,
-            rangeFilter = HeatmapRangeFilter.Last3Months,
+            rangeFilter = HeatmapRangeFilter.Last90Days,
             typeFilter = HeatmapTypeFilter.ALL,
             nowEpochMs = now,
             zoneId = utc,
         )
-        assertEquals(2, last3Months.totalCalls)
-        assertEquals(500L, last3Months.totalDurationSeconds)
+        assertEquals(3, last90Days.totalCalls)
+        assertEquals(650L, last90Days.totalDurationSeconds)
     }
 
     @Test
-    fun `weekly hour matrix filters by call type accurately`() {
+    fun `weekly hour matrix filters by call type and scales by duration cleanly`() {
         val now = epoch(2026, 12, 15, 22)
         // Dec 15 2026 is Tuesday
         val records = listOf(
@@ -133,24 +139,37 @@ class ContributionHeatmapEngineTest {
             call(2, epoch(2026, 12, 15, 9), CallTypeKind.Missed, 0L),
         )
 
-        val (allMatrix, allMax) = ContributionHeatmapEngine.computeWeeklyHourMatrix(
+        val allSnap = ContributionHeatmapEngine.computeWeeklyHourMatrix(
             records = records,
-            period = AnalyticsPeriod.SEVEN_DAYS,
+            rangeFilter = HeatmapRangeFilter.AllTime,
             typeFilter = HeatmapTypeFilter.ALL,
+            intensityMetric = HeatmapIntensityMetric.CALLS,
             nowEpochMs = now,
             zoneId = utc,
         )
-        assertEquals(2, allMatrix[DayOfWeek.TUESDAY to 9])
-        assertEquals(2, allMax)
+        assertEquals(2, allSnap.countsBySlot[DayOfWeek.TUESDAY to 9])
+        assertEquals(2L, allSnap.maxValue)
+        assertEquals(120L, allSnap.durationsBySlot[DayOfWeek.TUESDAY to 9])
 
-        val (missedMatrix, missedMax) = ContributionHeatmapEngine.computeWeeklyHourMatrix(
+        val missedSnap = ContributionHeatmapEngine.computeWeeklyHourMatrix(
             records = records,
-            period = AnalyticsPeriod.SEVEN_DAYS,
+            rangeFilter = HeatmapRangeFilter.AllTime,
             typeFilter = HeatmapTypeFilter.MISSED,
+            intensityMetric = HeatmapIntensityMetric.CALLS,
             nowEpochMs = now,
             zoneId = utc,
         )
-        assertEquals(1, missedMatrix[DayOfWeek.TUESDAY to 9])
-        assertEquals(1, missedMax)
+        assertEquals(1, missedSnap.countsBySlot[DayOfWeek.TUESDAY to 9])
+        assertEquals(1L, missedSnap.maxValue)
+
+        val durationSnap = ContributionHeatmapEngine.computeWeeklyHourMatrix(
+            records = records,
+            rangeFilter = HeatmapRangeFilter.AllTime,
+            typeFilter = HeatmapTypeFilter.ALL,
+            intensityMetric = HeatmapIntensityMetric.DURATION,
+            nowEpochMs = now,
+            zoneId = utc,
+        )
+        assertEquals(120L, durationSnap.maxValue)
     }
 }

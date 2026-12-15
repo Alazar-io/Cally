@@ -532,6 +532,9 @@ private fun BreakdownLegend(
 fun WeekdayHourHeatmap(
     heatmapCounts: Map<Pair<DayOfWeek, Int>, Int>,
     maxCount: Int,
+    durationsBySlot: Map<Pair<DayOfWeek, Int>, Long> = emptyMap(),
+    byDuration: Boolean = false,
+    maxDurationSeconds: Long = 0L,
     modifier: Modifier = Modifier,
 ) {
     val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
@@ -542,13 +545,17 @@ fun WeekdayHourHeatmap(
     val level3 = if (isLight) Color(0xFF2E7C5E) else Color(0xFF358663)
     val peakColor = if (isLight) Color(0xFF0B3B2B) else semantic.accentLime
     val selectedOutline = MaterialTheme.colorScheme.onSurface
-    val safeMax = maxCount.coerceAtLeast(1)
+    val safeMax = if (byDuration) maxDurationSeconds.coerceAtLeast(1L) else maxCount.coerceAtLeast(1).toLong()
     val totalHeatmapCalls = heatmapCounts.values.sum()
 
-    val peakSlot = remember(heatmapCounts) {
-        heatmapCounts.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key
+    val peakSlot = remember(heatmapCounts, durationsBySlot, byDuration) {
+        if (byDuration && durationsBySlot.isNotEmpty()) {
+            durationsBySlot.maxByOrNull { it.value }?.takeIf { it.value > 0L }?.key
+        } else {
+            heatmapCounts.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key
+        }
     }
-    var selectedCell by remember(heatmapCounts) { mutableStateOf(peakSlot) }
+    var selectedCell by remember(heatmapCounts, byDuration) { mutableStateOf(peakSlot) }
 
     Column(
         modifier = modifier
@@ -562,8 +569,14 @@ fun WeekdayHourHeatmap(
         if (activeSelection != null) {
             val (day, hour) = activeSelection
             val count = heatmapCounts[day to hour] ?: 0
+            val dur = durationsBySlot[day to hour] ?: 0L
             val dayName = day.name.lowercase(Locale.US).replaceFirstChar { it.titlecase(Locale.US) }
             val windowLabel = DurationFormatter.formatHourWindowAmPm(hour)
+            val rightText = if (dur > 0L) {
+                "$count ${if (count == 1) "call" else "calls"} • ${DurationFormatter.formatSpacedHoursMinutes(dur)}"
+            } else {
+                "$count ${if (count == 1) "call" else "calls"}"
+            }
             Surface(
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -581,7 +594,7 @@ fun WeekdayHourHeatmap(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "$count ${if (count == 1) "call" else "calls"}",
+                        text = rightText,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -615,9 +628,10 @@ fun WeekdayHourHeatmap(
                         for (hour in 0..23) {
                             val cellKey = day to hour
                             val count = heatmapCounts[cellKey] ?: 0
-                            val ratio = count.toFloat() / safeMax.toFloat()
+                            val metricValue = if (byDuration) (durationsBySlot[cellKey] ?: 0L) else count.toLong()
+                            val ratio = metricValue.toFloat() / safeMax.toFloat()
                             val cellColor = when {
-                                count == 0 -> emptyColor
+                                metricValue <= 0L -> emptyColor
                                 ratio >= 0.78f -> peakColor
                                 ratio >= 0.52f -> level3
                                 ratio >= 0.25f -> level2

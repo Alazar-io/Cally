@@ -7,8 +7,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
-import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 enum class HeatmapTypeFilter(val label: String) {
@@ -18,19 +16,28 @@ enum class HeatmapTypeFilter(val label: String) {
     MISSED("Missed"),
 }
 
+enum class HeatmapIntensityMetric(val label: String) {
+    CALLS("Call Count"),
+    DURATION("Talk Time"),
+}
+
 sealed interface HeatmapRangeFilter {
     val label: String
 
-    data object Last3Months : HeatmapRangeFilter {
-        override val label: String = "3M"
+    data object Last30Days : HeatmapRangeFilter {
+        override val label: String = "Last 30D"
+    }
+
+    data object Last90Days : HeatmapRangeFilter {
+        override val label: String = "Last 90D"
     }
 
     data object Last6Months : HeatmapRangeFilter {
-        override val label: String = "6M"
+        override val label: String = "Last 6M"
     }
 
     data object Last12Months : HeatmapRangeFilter {
-        override val label: String = "1Y"
+        override val label: String = "Last 12M"
     }
 
     data class Year(val year: Int) : HeatmapRangeFilter {
@@ -38,7 +45,7 @@ sealed interface HeatmapRangeFilter {
     }
 
     data object AllTime : HeatmapRangeFilter {
-        override val label: String = "Full"
+        override val label: String = "Entire Archive"
     }
 }
 
@@ -59,14 +66,26 @@ data class ContributionWeekColumn(
 data class ContributionHeatmapSnapshot(
     val rangeFilter: HeatmapRangeFilter,
     val typeFilter: HeatmapTypeFilter,
+    val intensityMetric: HeatmapIntensityMetric,
     val availableYears: List<Int>,
+    val earliestArchiveDate: LocalDate?,
+    val latestArchiveDate: LocalDate?,
     val weeks: List<ContributionWeekColumn>,
     val totalCalls: Int,
     val totalDurationSeconds: Long,
     val activeDays: Int,
     val longestStreakDays: Int,
-    val maxDailyCalls: Int,
+    val maxCellValue: Long,
     val defaultSelectedDate: LocalDate?,
+)
+
+data class WeeklyHourHeatmapSnapshot(
+    val countsBySlot: Map<Pair<DayOfWeek, Int>, Int>,
+    val durationsBySlot: Map<Pair<DayOfWeek, Int>, Long>,
+    val intensityMetric: HeatmapIntensityMetric,
+    val maxValue: Long,
+    val totalCalls: Int,
+    val totalDurationSeconds: Long,
 )
 
 object ContributionHeatmapEngine {
@@ -105,31 +124,36 @@ object ContributionHeatmapEngine {
 
     fun computeContributionGrid(
         records: List<ArchivedCallRecord>,
-        rangeFilter: HeatmapRangeFilter = HeatmapRangeFilter.Last12Months,
+        rangeFilter: HeatmapRangeFilter = HeatmapRangeFilter.AllTime,
         typeFilter: HeatmapTypeFilter = HeatmapTypeFilter.ALL,
+        intensityMetric: HeatmapIntensityMetric = HeatmapIntensityMetric.CALLS,
         nowEpochMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): ContributionHeatmapSnapshot {
         val today = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
-        val availableYears = extractAvailableYears(records, zoneId)
         val nonFutureRecords = records.filter { it.dateEpochMs in 1L..nowEpochMs }
+        val availableYears = extractAvailableYears(nonFutureRecords, zoneId)
+        val allDates = nonFutureRecords.map { Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).toLocalDate() }
+        val earliestArchiveDate = allDates.minOrNull()
+        val latestArchiveDate = allDates.maxOrNull()
+
         val filtered = filterRecordsByType(nonFutureRecords, typeFilter)
 
         val (rangeStart, rangeEnd) = when (rangeFilter) {
-            HeatmapRangeFilter.Last3Months -> {
-                val start = today.minusWeeks(13).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                start to today
+            HeatmapRangeFilter.Last30Days -> {
+                today.minusDays(29L) to today
+            }
+
+            HeatmapRangeFilter.Last90Days -> {
+                today.minusDays(89L) to today
             }
 
             HeatmapRangeFilter.Last6Months -> {
-                val start = today.minusWeeks(26).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                start to today
+                today.minusWeeks(26).with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) to today
             }
 
             HeatmapRangeFilter.Last12Months -> {
-                val end = today
-                val start = today.minusWeeks(52).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                start to end
+                today.minusWeeks(52).with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) to today
             }
 
             is HeatmapRangeFilter.Year -> {
@@ -140,23 +164,14 @@ object ContributionHeatmapEngine {
             }
 
             HeatmapRangeFilter.AllTime -> {
-                val earliest = filtered
-                    .minOfOrNull { Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).toLocalDate() }
-                    ?: nonFutureRecords.minOfOrNull {
-                        Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).toLocalDate()
-                    }
-                    ?: today.minusWeeks(12)
-                val safeStart = if (ChronoUnit.WEEKS.between(earliest, today) < 12L) {
-                    today.minusWeeks(12).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                } else {
-                    earliest
-                }
-                safeStart to today
+                // Start cleanly at the 1st of the earliest call's month so every recorded month renders cleanly without phantom prior months
+                val start = (earliestArchiveDate ?: today.minusMonths(2)).withDayOfMonth(1)
+                start to today
             }
         }
 
-        val gridStartMonday = rangeStart.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val gridEndMonday = rangeEnd.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val gridStartMonday = rangeStart.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val gridEndMonday = rangeEnd.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 
         val byDate = filtered
             .map { Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).toLocalDate() to it }
@@ -185,7 +200,6 @@ object ContributionHeatmapEngine {
                 )
             }
 
-            // Label a month column at the week containing the 1st of that month (or the first visible in-range week)
             val firstInRangeDay = days.firstOrNull { it.isInRange && !it.isFuture }
             val monthAnchorDay = days.firstOrNull { it.isInRange && !it.isFuture && it.date.dayOfMonth == 1 }
                 ?: if (weeks.isEmpty()) firstInRangeDay else null
@@ -215,49 +229,104 @@ object ContributionHeatmapEngine {
 
         val totalCalls = activeCells.sumOf { it.callCount }
         val totalDuration = activeCells.sumOf { it.totalDurationSeconds }
-        val maxDailyCalls = activeCells.maxOfOrNull { it.callCount } ?: 0
+        val maxCellValue = when (intensityMetric) {
+            HeatmapIntensityMetric.CALLS -> activeCells.maxOfOrNull { it.callCount.toLong() } ?: 0L
+            HeatmapIntensityMetric.DURATION -> activeCells.maxOfOrNull { it.totalDurationSeconds } ?: 0L
+        }
         val longestStreak = computeLongestStreak(activeCells.map { it.date }.sorted())
-        val defaultSelected = activeCells
-            .maxWithOrNull(compareBy<ContributionDayCell> { it.callCount }.thenBy { it.totalDurationSeconds })
-            ?.date
-            ?: weeks.lastOrNull()?.days?.lastOrNull { it.isInRange && !it.isFuture }?.date
+        val defaultSelected = when (intensityMetric) {
+            HeatmapIntensityMetric.CALLS -> activeCells.maxWithOrNull(
+                compareBy<ContributionDayCell> { it.callCount }.thenBy { it.totalDurationSeconds },
+            )
+
+            HeatmapIntensityMetric.DURATION -> activeCells.maxWithOrNull(
+                compareBy<ContributionDayCell> { it.totalDurationSeconds }.thenBy { it.callCount },
+            )
+        }?.date ?: weeks.lastOrNull()?.days?.lastOrNull { it.isInRange && !it.isFuture }?.date
 
         return ContributionHeatmapSnapshot(
             rangeFilter = rangeFilter,
             typeFilter = typeFilter,
+            intensityMetric = intensityMetric,
             availableYears = availableYears,
+            earliestArchiveDate = earliestArchiveDate,
+            latestArchiveDate = latestArchiveDate,
             weeks = weeks,
             totalCalls = totalCalls,
             totalDurationSeconds = totalDuration,
             activeDays = activeCells.size,
             longestStreakDays = longestStreak,
-            maxDailyCalls = maxDailyCalls,
+            maxCellValue = maxCellValue,
             defaultSelectedDate = defaultSelected,
         )
     }
 
     fun computeWeeklyHourMatrix(
         records: List<ArchivedCallRecord>,
-        period: AnalyticsPeriod,
-        typeFilter: HeatmapTypeFilter,
+        rangeFilter: HeatmapRangeFilter = HeatmapRangeFilter.AllTime,
+        typeFilter: HeatmapTypeFilter = HeatmapTypeFilter.ALL,
+        intensityMetric: HeatmapIntensityMetric = HeatmapIntensityMetric.CALLS,
         nowEpochMs: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
-    ): Pair<Map<Pair<DayOfWeek, Int>, Int>, Int> {
-        val windowStart = period.days?.let { days -> nowEpochMs - (days * 86_400_000L) }
-        val scoped = if (windowStart != null) {
-            records.filter { it.dateEpochMs in windowStart..nowEpochMs }
-        } else {
-            records.filter { it.dateEpochMs in 1L..nowEpochMs }
+    ): WeeklyHourHeatmapSnapshot {
+        val today = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
+        val nonFuture = records.filter { it.dateEpochMs in 1L..nowEpochMs }
+        val scopedByRange = when (rangeFilter) {
+            HeatmapRangeFilter.Last30Days -> {
+                val minDate = today.minusDays(29L)
+                nonFuture.filter { !Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).toLocalDate().isBefore(minDate) }
+            }
+
+            HeatmapRangeFilter.Last90Days -> {
+                val minDate = today.minusDays(89L)
+                nonFuture.filter { !Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).toLocalDate().isBefore(minDate) }
+            }
+
+            HeatmapRangeFilter.Last6Months -> {
+                val minDate = today.minusMonths(6L)
+                nonFuture.filter { !Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).toLocalDate().isBefore(minDate) }
+            }
+
+            HeatmapRangeFilter.Last12Months -> {
+                val minDate = today.minusMonths(12L)
+                nonFuture.filter { !Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).toLocalDate().isBefore(minDate) }
+            }
+
+            is HeatmapRangeFilter.Year -> nonFuture.filter {
+                Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).year == rangeFilter.year
+            }
+
+            HeatmapRangeFilter.AllTime -> nonFuture
         }
-        val filtered = filterRecordsByType(scoped, typeFilter)
+
+        val filtered = filterRecordsByType(scopedByRange, typeFilter)
         val counts = mutableMapOf<Pair<DayOfWeek, Int>, Int>()
+        val durations = mutableMapOf<Pair<DayOfWeek, Int>, Long>()
+        var totalDuration = 0L
+
         for (record in filtered) {
             val zdt = Instant.ofEpochMilli(record.dateEpochMs).atZone(zoneId)
             val key = zdt.dayOfWeek to zdt.hour
             counts[key] = (counts[key] ?: 0) + 1
+            if (CallAnalyticsEngine.isCompletedConversation(record)) {
+                durations[key] = (durations[key] ?: 0L) + record.durationSeconds
+                totalDuration += record.durationSeconds
+            }
         }
-        val maxCount = counts.values.maxOrNull() ?: 0
-        return counts to maxCount
+
+        val maxValue = when (intensityMetric) {
+            HeatmapIntensityMetric.CALLS -> counts.values.maxOrNull()?.toLong() ?: 0L
+            HeatmapIntensityMetric.DURATION -> durations.values.maxOrNull() ?: 0L
+        }
+
+        return WeeklyHourHeatmapSnapshot(
+            countsBySlot = counts,
+            durationsBySlot = durations,
+            intensityMetric = intensityMetric,
+            maxValue = maxValue,
+            totalCalls = filtered.size,
+            totalDurationSeconds = totalDuration,
+        )
     }
 
     private fun computeLongestStreak(sortedActiveDates: List<LocalDate>): Int {
