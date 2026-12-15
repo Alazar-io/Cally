@@ -156,22 +156,22 @@ fun WeeklyWellbeingSection(
                 Surface(
                     onClick = { openDetailFor(selectedDayIdx) },
                     shape = MaterialTheme.shapes.extraLarge,
-                    color = if (isLight) semantic.accentLime else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                    color = semantic.accentLime,
                 ) {
                     Text(
                         text = "Details →",
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isLight) semantic.onAccentLime else MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = semantic.onAccentLime,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
             }
 
-            // Segmented Dark-Teal Pill Switcher with Lime Selected State (Dribbble 3rd phone header)
+            // Segmented Forest Pill Switcher with Lime Selected State across both Light & Dark themes
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                color = if (isLight) semantic.heroContainer else MaterialTheme.colorScheme.surfaceVariant,
+                color = semantic.heroContainer,
             ) {
                 Row(
                     modifier = Modifier
@@ -185,22 +185,14 @@ fun WeeklyWellbeingSection(
                         Surface(
                             onClick = { selectedWeekIndex = idx },
                             shape = RoundedCornerShape(22.dp),
-                            color = if (isSelected) {
-                                if (isLight) semantic.accentLime else MaterialTheme.colorScheme.primary
-                            } else {
-                                Color.Transparent
-                            },
+                            color = if (isSelected) semantic.accentLime else Color.Transparent,
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
                                 text = item.weekPillLabel,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) {
-                                    if (isLight) semantic.onAccentLime else MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    Color.White.copy(alpha = 0.78f)
-                                },
+                                color = if (isSelected) semantic.onAccentLime else Color.White.copy(alpha = 0.78f),
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             )

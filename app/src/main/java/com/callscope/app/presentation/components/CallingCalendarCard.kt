@@ -543,17 +543,17 @@ private fun resolveTilePalette(
 
     return if (isDark) {
         when {
-            ratio <= 0.25f -> TilePalette(Color(0xFF163A3E), Color(0xFFEAF2F5), Color(0xFF66C6B5), false)
-            ratio <= 0.50f -> TilePalette(Color(0xFF1A4B50), Color(0xFFF4F7FC), Color(0xFF8AD8CA), false)
-            ratio <= 0.75f -> TilePalette(Color(0xFF1F666B), Color(0xFFFFFFFF), Color(0xFFA9C9FF), false)
-            else -> TilePalette(Color(0xFF288985), Color(0xFFFFFFFF), Color(0xFFFFFFFF), true)
+            ratio <= 0.25f -> TilePalette(Color(0xFF152820), Color(0xFFE7F0EC), Color(0xFF7AD2A9), false)
+            ratio <= 0.50f -> TilePalette(Color(0xFF1D3F30), Color(0xFFF2F6F4), Color(0xFF9BE6C3), false)
+            ratio <= 0.75f -> TilePalette(Color(0xFF2A664C), Color(0xFFFFFFFF), Color(0xFFBCE842), false)
+            else -> TilePalette(Color(0xFF3E8E69), Color(0xFFFFFFFF), Color(0xFFBCE842), true)
         }
     } else {
         when {
-            ratio <= 0.25f -> TilePalette(Color(0xFFEAEFED), Color(0xFF081D0F), Color(0xFF075E63), false)
-            ratio <= 0.50f -> TilePalette(Color(0xFFC5DBD3), Color(0xFF081D0F), Color(0xFF075E63), false)
-            ratio <= 0.75f -> TilePalette(Color(0xFF68A398), Color(0xFFFFFFFF), Color(0xFFF1F7F5), false)
-            else -> TilePalette(Color(0xFF075E63), Color(0xFFFFFFFF), Color(0xFFDDF2EE), true)
+            ratio <= 0.25f -> TilePalette(Color(0xFFEAEFED), Color(0xFF091C14), Color(0xFF0B3B2B), false)
+            ratio <= 0.50f -> TilePalette(Color(0xFFC5DFD3), Color(0xFF091C14), Color(0xFF0B3B2B), false)
+            ratio <= 0.75f -> TilePalette(Color(0xFF5E9E84), Color(0xFFFFFFFF), Color(0xFFF2F7F5), false)
+            else -> TilePalette(Color(0xFF0B3B2B), Color(0xFFFFFFFF), Color(0xFFC5EE4B), true)
         }
     }
 }
@@ -562,9 +562,9 @@ private fun resolveTilePalette(
 private fun CalendarIntensityLegend(isDark: Boolean) {
     val semantic = LocalSemanticCallColors.current
     val swatches = if (isDark) {
-        listOf(Color(0xFF163A3E), Color(0xFF1A4B50), Color(0xFF1F666B), Color(0xFF288985))
+        listOf(Color(0xFF152820), Color(0xFF1D3F30), Color(0xFF2A664C), Color(0xFF3E8E69))
     } else {
-        listOf(Color(0xFFEAEFED), Color(0xFFC5DBD3), Color(0xFF68A398), Color(0xFF075E63))
+        listOf(Color(0xFFEAEFED), Color(0xFFC5DFD3), Color(0xFF5E9E84), Color(0xFF0B3B2B))
     }
 
     Row(

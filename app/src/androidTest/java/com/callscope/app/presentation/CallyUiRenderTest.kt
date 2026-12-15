@@ -52,6 +52,7 @@ import com.callscope.app.presentation.components.CallScopeCard
 import com.callscope.app.presentation.components.CallySectionHeader
 import com.callscope.app.presentation.components.ChartDisplayStyle
 import com.callscope.app.presentation.components.PatternTrendChart
+import com.callscope.app.presentation.components.WeekdayHourHeatmap
 import com.callscope.app.presentation.components.WeeklyWellbeingSection
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.navigation.CallScopeAppShell
@@ -303,6 +304,37 @@ class CallyUiRenderTest {
                     }
                 }
             }
+
+            captureComposeScreen(
+                scenario = scenario,
+                outFile = File(outDir, "cally_insights_heatmap.png"),
+            ) {
+                CallScopeTheme(themeMode = ThemeMode.DARK) {
+                    val analytics = sampleState.analytics!!
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CallySectionHeader(
+                                title = "Weekly-by-Hour Heatmap",
+                                subtitle = "Unified Forest-Emerald & Chartreuse-Lime activity intensity",
+                            )
+                            CallScopeCard {
+                                WeekdayHourHeatmap(
+                                    heatmapCounts = analytics.heatmapCounts,
+                                    maxCount = analytics.maxHeatmapCount,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         val expectedFiles = listOf(
@@ -320,6 +352,7 @@ class CallyUiRenderTest {
             "cally_weekly_wellbeing_dark.png",
             "cally_weekly_detail_dark.png",
             "cally_pattern_explorer_light.png",
+            "cally_insights_heatmap.png",
         )
         for (name in expectedFiles) {
             val file = File(outDir, name)
@@ -414,10 +447,10 @@ class CallyUiRenderTest {
         val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-        // Top half: Light launcher surface (#F4F7F4), Bottom half: Dark Midnight Navy (#081B32)
-        paint.color = Color.parseColor("#F4F7F4")
+        // Top half: Light launcher surface (#F3F5F4), Bottom half: Forest Dark (#09110E)
+        paint.color = Color.parseColor("#F3F5F4")
         canvas.drawRect(0f, 0f, w.toFloat(), h / 2f, paint)
-        paint.color = Color.parseColor("#081B32")
+        paint.color = Color.parseColor("#09110E")
         canvas.drawRect(0f, h / 2f, w.toFloat(), h.toFloat(), paint)
 
         val adaptive = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)!!
@@ -433,9 +466,9 @@ class CallyUiRenderTest {
         drawMaskedDrawable(canvas, adaptive, 120, 680, 260, roundedCornerPx = 68f)
         drawMaskedDrawable(canvas, adaptive, 430, 680, 260, roundedCornerPx = 130f)
 
-        val tintedCircleBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#193A3C") }
+        val tintedCircleBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#192A23") }
         canvas.drawCircle(832f, 810f, 110f, tintedCircleBg)
-        mono.setTint(Color.parseColor("#A9C9FF"))
+        mono.setTint(Color.parseColor("#BCE842"))
         mono.setBounds(722, 700, 942, 920)
         mono.draw(canvas)
 
@@ -443,9 +476,9 @@ class CallyUiRenderTest {
             textSize = 36f
             textAlign = Paint.Align.CENTER
         }
-        textPaint.color = Color.parseColor("#172B2B")
+        textPaint.color = Color.parseColor("#091C14")
         canvas.drawText("LIGHT LAUNCHER (SQUIRCLE / CIRCLE / 48DP)", w / 2f, 80f, textPaint)
-        textPaint.color = Color.parseColor("#B8DCD5")
+        textPaint.color = Color.parseColor("#98ADA3")
         canvas.drawText("DARK LAUNCHER & MONOCHROME THEMED", w / 2f, 600f, textPaint)
 
         FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }

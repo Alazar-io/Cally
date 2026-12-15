@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -532,9 +533,13 @@ fun WeekdayHourHeatmap(
     maxCount: Int,
     modifier: Modifier = Modifier,
 ) {
-    val activeColor = MaterialTheme.colorScheme.primary
-    val peakColor = MaterialTheme.colorScheme.tertiary
-    val emptyColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val semantic = LocalSemanticCallColors.current
+    val emptyColor = if (isLight) Color(0xFFEAEFED) else Color(0xFF15241E)
+    val level1 = if (isLight) Color(0xFFCDE1D8) else Color(0xFF1A3A2C)
+    val level2 = if (isLight) Color(0xFF8DBEAA) else Color(0xFF255B44)
+    val level3 = if (isLight) Color(0xFF2E7C5E) else Color(0xFF358663)
+    val peakColor = if (isLight) Color(0xFF0B3B2B) else semantic.accentLime
     val selectedOutline = MaterialTheme.colorScheme.onSurface
     val safeMax = maxCount.coerceAtLeast(1)
     val totalHeatmapCalls = heatmapCounts.values.sum()
@@ -613,10 +618,9 @@ fun WeekdayHourHeatmap(
                             val cellColor = when {
                                 count == 0 -> emptyColor
                                 ratio >= 0.78f -> peakColor
-                                else -> {
-                                    val intensity = (0.28f + 0.64f * ratio).coerceIn(0.28f, 0.92f)
-                                    activeColor.copy(alpha = intensity)
-                                }
+                                ratio >= 0.52f -> level3
+                                ratio >= 0.25f -> level2
+                                else -> level1
                             }
                             val isSelected = selectedCell == cellKey
                             Box(
@@ -672,9 +676,9 @@ fun WeekdayHourHeatmap(
                 )
                 listOf(
                     emptyColor,
-                    activeColor.copy(alpha = 0.34f),
-                    activeColor.copy(alpha = 0.62f),
-                    activeColor.copy(alpha = 0.88f),
+                    level1,
+                    level2,
+                    level3,
                     peakColor,
                 ).forEach { swatch ->
                     Box(

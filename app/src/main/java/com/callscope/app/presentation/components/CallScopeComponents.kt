@@ -172,17 +172,15 @@ fun InitialsAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 42.dp,
 ) {
-    val semantic = LocalSemanticCallColors.current
-    val palette = listOf(
-        MaterialTheme.colorScheme.primary,
-        semantic.incoming,
-        MaterialTheme.colorScheme.tertiary,
-        semantic.outgoing,
-    )
-    val accent = if (isResolvedContact) {
-        palette[abs(displayName.hashCode()) % palette.size]
+    val bgColor = if (isResolvedContact) {
+        MaterialTheme.colorScheme.primaryContainer
     } else {
-        semantic.subtleText
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val fgColor = if (isResolvedContact) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
     val initials = computeInitials(displayName, isResolvedContact)
 
@@ -190,14 +188,14 @@ fun InitialsAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(accent.copy(alpha = 0.14f)),
+            .background(bgColor),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = initials,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = accent,
+            color = fgColor,
             maxLines = 1,
         )
     }

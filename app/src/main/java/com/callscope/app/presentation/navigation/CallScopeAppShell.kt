@@ -222,6 +222,7 @@ fun CallScopeAppShell(
                             onSyncNow = onSyncNow,
                             onOpenHistory = { selectedTab = MainTab.HISTORY },
                             onOpenInsights = { selectedTab = MainTab.INSIGHTS },
+                            onOpenContacts = { selectedTab = MainTab.CONTACTS },
                             onOpenContact = { key ->
                                 onSelectContactProfile(key)
                                 selectedTab = MainTab.CONTACTS

@@ -41,9 +41,9 @@ fun CallyEmblem(
     onDarkBadge: Boolean = false,
 ) {
     val semantic = LocalSemanticCallColors.current
-    val arcColor = if (onDarkBadge) Color(0xFFF4F7FC) else MaterialTheme.colorScheme.primary
-    val midBarColor = if (onDarkBadge) Color(0xFF66C6B5) else semantic.incoming
-    val peakBarColor = if (onDarkBadge) Color(0xFFA9C9FF) else MaterialTheme.colorScheme.secondary
+    val arcColor = if (onDarkBadge) Color(0xFFF8FAF9) else MaterialTheme.colorScheme.primary
+    val midBarColor = if (onDarkBadge) Color(0xFF74C8A1) else semantic.incoming
+    val peakBarColor = if (onDarkBadge) semantic.accentLime else semantic.accentLime
 
     Canvas(
         modifier = modifier
@@ -107,7 +107,7 @@ fun CallyLauncherPreviewBadge(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.27f))
-            .background(Color(0xFF075E63))
+            .background(Color(0xFF0B3B2B))
             .semantics { contentDescription = "CALLY app icon" },
         contentAlignment = Alignment.Center,
     ) {
@@ -121,7 +121,7 @@ fun CallyLauncherPreviewBadge(
                 cubicTo(w * 0.44f, h * 0.68f, w * 0.68f, h * 0.37f, w, 0f)
                 close()
             }
-            drawPath(path = curve, color = Color(0xFF081B32).copy(alpha = 0.42f))
+            drawPath(path = curve, color = Color(0xFF061912).copy(alpha = 0.46f))
         }
         CallyEmblem(
             size = size * 0.64f,

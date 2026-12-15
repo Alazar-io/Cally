@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,12 +36,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.callscope.app.R
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.analytics.AnalyticsPeriod
@@ -68,6 +65,7 @@ fun OverviewScreen(
     onSyncNow: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenInsights: () -> Unit = {},
+    onOpenContacts: () -> Unit = {},
     onOpenContact: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -161,16 +159,8 @@ fun OverviewScreen(
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                selectedContainerColor = if (isLight) {
-                                    semanticColors.heroContainer
-                                } else {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                },
-                                selectedLabelColor = if (isLight) {
-                                    semanticColors.accentLime
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                },
+                                selectedContainerColor = if (isLight) semanticColors.heroContainer else semanticColors.accentLime,
+                                selectedLabelColor = if (isLight) semanticColors.accentLime else semanticColors.onAccentLime,
                             ),
                         )
                     }
@@ -324,7 +314,7 @@ fun OverviewScreen(
                     }
                 }
 
-                // Dribbble "Quick Transfer"-inspired Frequent Contacts Strip + Insights Shortcut
+                // Frequent Contacts Quick Strip (pure contact shortcuts, no non-contact tabs)
                 if (analytics.topContactsByCount.isNotEmpty()) {
                     item(key = "overview_frequent_contacts") {
                         CallScopeCard {
@@ -333,14 +323,25 @@ fun OverviewScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Column {
+                                    Text(
+                                        text = "Frequent Contacts",
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(
+                                        text = "Top people during ${analytics.period.label}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 Text(
-                                    text = "Frequent Contacts",
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    text = "${analytics.period.label} top people",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    text = "See All",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(MaterialTheme.shapes.small)
+                                        .clickable(onClick = onOpenContacts)
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
                                 )
                             }
 
@@ -352,46 +353,18 @@ fun OverviewScreen(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                // Left quick-action tile to Insights
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier
-                                        .clip(MaterialTheme.shapes.small)
-                                        .clickable(onClick = onOpenInsights)
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(46.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (isLight) semanticColors.accentLime else MaterialTheme.colorScheme.primaryContainer,
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_insights),
-                                            contentDescription = "Open Insights",
-                                            tint = if (isLight) semanticColors.onAccentLime else MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    Text(
-                                        text = "Insights",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-
-                                analytics.topContactsByCount.take(6).forEach { metric ->
+                                analytics.topContactsByCount.take(5).forEach { metric ->
                                     val firstWord = metric.displayName.trim().substringBefore(" ")
+                                    val statSub = if (metric.totalDurationSeconds > 0L) {
+                                        DurationFormatter.formatSpacedHoursMinutes(metric.totalDurationSeconds)
+                                    } else {
+                                        "${metric.callCount} calls"
+                                    }
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
                                         modifier = Modifier
-                                            .width(56.dp)
+                                            .width(60.dp)
                                             .clip(MaterialTheme.shapes.small)
                                             .clickable(enabled = onOpenContact != null) {
                                                 onOpenContact?.invoke(metric.key)
@@ -406,7 +379,15 @@ fun OverviewScreen(
                                         Text(
                                             text = firstWord,
                                             style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = statSub,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
