@@ -218,17 +218,46 @@ object CallAnalyticsEngine {
             contactKeySelector = contactKeySelector,
         )
 
-        val busiestDay = localized
-            .groupingBy { it.date }
-            .eachCount()
-            .maxByOrNull { it.value }
-            ?.key
+        val busiestDayEntry = localized
+            .groupBy { it.date }
+            .entries
+            .maxWithOrNull(
+                compareBy<Map.Entry<LocalDate, List<LocalizedRecord>>> { entry ->
+                    entry.value.filter { isCompletedConversation(it.record) }.sumOf { it.record.durationSeconds }
+                }.thenBy { it.value.size },
+            )
+        val busiestDay = busiestDayEntry?.key
+        val busiestDayCalls = busiestDayEntry?.value?.size ?: 0
+        val busiestDayDurationSeconds = busiestDayEntry?.value
+            ?.filter { isCompletedConversation(it.record) }
+            ?.sumOf { it.record.durationSeconds }
+            ?: 0L
 
-        val activeMonth = localized
-            .groupingBy { it.yearMonth }
-            .eachCount()
-            .maxByOrNull { it.value }
-            ?.key
+        val activeMonthEntry = localized
+            .groupBy { it.yearMonth }
+            .entries
+            .maxWithOrNull(
+                compareBy<Map.Entry<YearMonth, List<LocalizedRecord>>> { entry ->
+                    entry.value.filter { isCompletedConversation(it.record) }.sumOf { it.record.durationSeconds }
+                }.thenBy { it.value.size },
+            )
+        val activeMonth = activeMonthEntry?.key
+        val activeMonthCalls = activeMonthEntry?.value?.size ?: 0
+        val activeMonthDurationSeconds = activeMonthEntry?.value
+            ?.filter { isCompletedConversation(it.record) }
+            ?.sumOf { it.record.durationSeconds }
+            ?: 0L
+
+        val behaviorInsights = buildBehaviorInsights(
+            localized = localized,
+            breakdown = currentBreakdown,
+        )
+
+        val longestCalls = buildLongestCalls(
+            records = currentRecords,
+            maskNumbersForTopList = maskNumbersForTopList,
+            contactKeySelector = contactKeySelector,
+        )
 
         return CallAnalyticsSnapshot(
             period = period,
@@ -247,6 +276,12 @@ object CallAnalyticsEngine {
                 .take(10),
             busiestDay = busiestDay,
             activeMonth = activeMonth,
+            busiestDayCalls = busiestDayCalls,
+            busiestDayDurationSeconds = busiestDayDurationSeconds,
+            activeMonthCalls = activeMonthCalls,
+            activeMonthDurationSeconds = activeMonthDurationSeconds,
+            behaviorInsights = behaviorInsights,
+            longestCalls = longestCalls,
         )
     }
 
@@ -441,6 +476,85 @@ object CallAnalyticsEngine {
                 totalDurationSeconds = completed.sumOf { it.durationSeconds },
             )
         }
+    }
+
+    private fun buildBehaviorInsights(
+        localized: List<LocalizedRecord>,
+        breakdown: CallBreakdown,
+    ): CallBehaviorInsights {
+        if (localized.isEmpty()) return CallBehaviorInsights()
+
+        val completedRate = if (breakdown.totalCalls > 0) {
+            ((breakdown.completedCalls * 100.0) / breakdown.totalCalls).roundToInt()
+        } else {
+            0
+        }
+
+        val inboundAttempts = breakdown.incomingTotalCount + breakdown.missedCount + breakdown.rejectedCount
+        val outboundAttempts = breakdown.outgoingTotalCount
+        val totalDirectionAttempts = inboundAttempts + outboundAttempts
+        val outgoingShare = if (totalDirectionAttempts > 0) {
+            ((outboundAttempts * 100.0) / totalDirectionAttempts).roundToInt()
+        } else {
+            0
+        }
+
+        val completedRecords = localized.map { it.record }.filter { isCompletedConversation(it) }
+        val quickCount = completedRecords.count { it.durationSeconds < 120L }
+        val normalCount = completedRecords.count { it.durationSeconds in 120L..899L }
+        val longRecords = completedRecords.filter { it.durationSeconds >= 900L }
+        val longDurationSum = longRecords.sumOf { it.durationSeconds }
+        val longDurationShare = if (breakdown.totalDurationSeconds > 0L) {
+            ((longDurationSum * 100.0) / breakdown.totalDurationSeconds).roundToInt()
+        } else {
+            0
+        }
+
+        val weekendItems = localized.filter { it.dayOfWeek == DayOfWeek.SATURDAY || it.dayOfWeek == DayOfWeek.SUNDAY }
+        val weekdayItems = localized.filter { it.dayOfWeek != DayOfWeek.SATURDAY && it.dayOfWeek != DayOfWeek.SUNDAY }
+
+        return CallBehaviorInsights(
+            completedRatePercent = completedRate,
+            outgoingInitiationPercent = outgoingShare,
+            quickCallsCount = quickCount,
+            normalCallsCount = normalCount,
+            longCallsCount = longRecords.size,
+            longCallsDurationSharePercent = longDurationShare,
+            weekdayCallCount = weekdayItems.size,
+            weekdayDurationSeconds = weekdayItems
+                .filter { isCompletedConversation(it.record) }
+                .sumOf { it.record.durationSeconds },
+            weekendCallCount = weekendItems.size,
+            weekendDurationSeconds = weekendItems
+                .filter { isCompletedConversation(it.record) }
+                .sumOf { it.record.durationSeconds },
+        )
+    }
+
+    private fun buildLongestCalls(
+        records: List<ArchivedCallRecord>,
+        maskNumbersForTopList: Boolean,
+        contactKeySelector: ((ArchivedCallRecord) -> ContactGroupIdentity)?,
+    ): List<LongestCallHighlight> {
+        return records
+            .filter { isCompletedConversation(it) }
+            .sortedWith(
+                compareByDescending<ArchivedCallRecord> { it.durationSeconds }
+                    .thenByDescending { it.dateEpochMs },
+            )
+            .take(3)
+            .map { record ->
+                val identity = contactKeySelector?.invoke(record) ?: defaultContactIdentity(record, maskNumbersForTopList)
+                LongestCallHighlight(
+                    recordId = record.id,
+                    contactKey = identity.key,
+                    displayName = identity.displayName,
+                    hasContactName = identity.hasContactName,
+                    callType = record.callType,
+                    dateEpochMs = record.dateEpochMs,
+                    durationSeconds = record.durationSeconds,
+                )
+            }
     }
 
     private fun defaultContactIdentity(

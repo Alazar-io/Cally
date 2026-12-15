@@ -34,4 +34,18 @@ class DurationFormatterTest {
         assertEquals("10 h", hoursScale.midLabel)
         assertEquals("5 h", hoursScale.lowerLabel)
     }
+
+    @Test
+    fun `formats hours into readable AM PM clock labels`() {
+        assertEquals("12 AM", DurationFormatter.formatHourAmPm(0))
+        assertEquals("6 AM", DurationFormatter.formatHourAmPm(6))
+        assertEquals("12 PM", DurationFormatter.formatHourAmPm(12))
+        assertEquals("9 PM", DurationFormatter.formatHourAmPm(21))
+
+        assertEquals("12a", DurationFormatter.formatHourAxisCompact(0))
+        assertEquals("3p", DurationFormatter.formatHourAxisCompact(15))
+
+        assertEquals("12 AM – 1 AM", DurationFormatter.formatHourWindowAmPm(0))
+        assertEquals("11 PM – 12 AM", DurationFormatter.formatHourWindowAmPm(23))
+    }
 }

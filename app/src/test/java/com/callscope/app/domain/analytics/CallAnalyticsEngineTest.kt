@@ -199,4 +199,44 @@ class CallAnalyticsEngineTest {
         assertEquals("Daniel", current.topContacts.first().displayName)
         assertEquals("Maya", current.topContacts[1].displayName)
     }
+
+    @Test
+    fun `computes busiest day month habits length buckets and longest conversations`() {
+        // Mon Dec 14, 2026
+        val now = epoch(2026, 12, 15, 22)
+        val records = listOf(
+            // Sun Dec 6: 2 long completed calls (1800s total)
+            call(1, epoch(2026, 12, 6, 21), CallTypeKind.Outgoing, 1200L, cachedName = "Maya"),
+            call(2, epoch(2026, 12, 6, 21, 30), CallTypeKind.Incoming, 600L, cachedName = "Daniel"),
+            // Mon Dec 14: 1 quick call (60s), 1 missed call (0s) -> more attempts, less duration than Dec 6
+            call(3, epoch(2026, 12, 14, 9), CallTypeKind.Outgoing, 60L, cachedName = "Sofia"),
+            call(4, epoch(2026, 12, 14, 10), CallTypeKind.Missed, 0L, cachedName = "Sofia"),
+            call(5, epoch(2026, 12, 14, 11), CallTypeKind.Outgoing, 0L, cachedName = "Liam"),
+        )
+
+        val snapshot = CallAnalyticsEngine.compute(records, AnalyticsPeriod.THIRTY_DAYS, now, utc)
+
+        assertEquals(java.time.LocalDate.of(2026, 12, 6), snapshot.busiestDay)
+        assertEquals(2, snapshot.busiestDayCalls)
+        assertEquals(1800L, snapshot.busiestDayDurationSeconds)
+
+        assertEquals(java.time.YearMonth.of(2026, 12), snapshot.activeMonth)
+        assertEquals(5, snapshot.activeMonthCalls)
+        assertEquals(1860L, snapshot.activeMonthDurationSeconds)
+
+        val habits = snapshot.behaviorInsights
+        assertEquals(60, habits.completedRatePercent) // 3 of 5
+        assertEquals(60, habits.outgoingInitiationPercent) // 3 outgoing vs 2 inbound
+        assertEquals(1, habits.quickCallsCount) // 60s
+        assertEquals(1, habits.normalCallsCount) // 600s
+        assertEquals(1, habits.longCallsCount) // 1200s
+        assertEquals(1800L, habits.weekendDurationSeconds)
+        assertEquals(60L, habits.weekdayDurationSeconds)
+
+        assertEquals(3, snapshot.longestCalls.size)
+        assertEquals(1200L, snapshot.longestCalls[0].durationSeconds)
+        assertEquals("Maya", snapshot.longestCalls[0].displayName)
+        assertEquals(600L, snapshot.longestCalls[1].durationSeconds)
+        assertEquals(60L, snapshot.longestCalls[2].durationSeconds)
+    }
 }

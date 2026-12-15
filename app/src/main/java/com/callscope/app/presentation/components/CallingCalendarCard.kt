@@ -85,45 +85,52 @@ fun CallingCalendarSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
     ) {
-        // 1. Sleek period selector + previous / next navigation bar
+        // 1. Separated mode capsule (Week | Month | Qtr) and period stepper (< Prev | Next >)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PeriodSelectorPill(
-                label = CalendarPeriodMode.WEEK.label,
-                selected = snapshot.mode == CalendarPeriodMode.WEEK,
-                onClick = { onSelectMode(CalendarPeriodMode.WEEK) },
-            )
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = semantic.heroContainer,
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.08f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CalendarPeriodMode.entries.forEach { mode ->
+                        PeriodSelectorPill(
+                            label = mode.label,
+                            selected = snapshot.mode == mode,
+                            onClick = { onSelectMode(mode) },
+                        )
+                    }
+                }
+            }
 
-            NavStepPill(
-                label = "‹ ${snapshot.previousLabel}",
-                enabled = true,
-                onClick = onNavigatePrevious,
-                contentDesc = "Previous period ${snapshot.previousLabel}",
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NavStepPill(
+                    label = "‹ ${snapshot.previousLabel}",
+                    enabled = true,
+                    onClick = onNavigatePrevious,
+                    contentDesc = "Previous period ${snapshot.previousLabel}",
+                )
 
-            PeriodSelectorPill(
-                label = CalendarPeriodMode.MONTH.label,
-                selected = snapshot.mode == CalendarPeriodMode.MONTH,
-                onClick = { onSelectMode(CalendarPeriodMode.MONTH) },
-            )
-
-            NavStepPill(
-                label = "${snapshot.nextLabel} ›",
-                enabled = snapshot.canNavigateNext,
-                onClick = onNavigateNext,
-                contentDesc = "Next period ${snapshot.nextLabel}",
-            )
-
-            PeriodSelectorPill(
-                label = CalendarPeriodMode.QUARTER.label,
-                selected = snapshot.mode == CalendarPeriodMode.QUARTER,
-                onClick = { onSelectMode(CalendarPeriodMode.QUARTER) },
-            )
+                NavStepPill(
+                    label = "${snapshot.nextLabel} ›",
+                    enabled = snapshot.canNavigateNext,
+                    onClick = onNavigateNext,
+                    contentDesc = "Next period ${snapshot.nextLabel}",
+                )
+            }
         }
 
         // 2. Main calendar card
@@ -215,29 +222,18 @@ private fun PeriodSelectorPill(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val semantic = LocalSemanticCallColors.current
     Surface(
         onClick = onClick,
-        shape = MaterialTheme.shapes.small,
-        color = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        border = if (selected) {
-            null
-        } else {
-            BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-        },
+        shape = RoundedCornerShape(19.dp),
+        color = if (selected) semantic.accentLime else Color.Transparent,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (selected) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) semantic.onAccentLime else Color.White.copy(alpha = 0.84f),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }
 }

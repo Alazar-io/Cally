@@ -1,5 +1,6 @@
 package com.callscope.app.domain.analytics
 
+import com.callscope.app.data.platform.calllog.CallTypeKind
 import com.callscope.app.domain.model.ArchivedCallRecord
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -70,6 +71,29 @@ data class TopContactMetric(
     val totalDurationSeconds: Long,
 )
 
+data class CallBehaviorInsights(
+    val completedRatePercent: Int = 0,
+    val outgoingInitiationPercent: Int = 0,
+    val quickCallsCount: Int = 0,
+    val normalCallsCount: Int = 0,
+    val longCallsCount: Int = 0,
+    val longCallsDurationSharePercent: Int = 0,
+    val weekdayCallCount: Int = 0,
+    val weekdayDurationSeconds: Long = 0L,
+    val weekendCallCount: Int = 0,
+    val weekendDurationSeconds: Long = 0L,
+)
+
+data class LongestCallHighlight(
+    val recordId: Long,
+    val contactKey: String,
+    val displayName: String,
+    val hasContactName: Boolean,
+    val callType: CallTypeKind,
+    val dateEpochMs: Long,
+    val durationSeconds: Long,
+)
+
 data class CallAnalyticsSnapshot(
     val period: AnalyticsPeriod,
     val breakdown: CallBreakdown,
@@ -84,6 +108,12 @@ data class CallAnalyticsSnapshot(
     val topContactsByDuration: List<TopContactMetric>,
     val busiestDay: LocalDate?,
     val activeMonth: YearMonth?,
+    val busiestDayCalls: Int = 0,
+    val busiestDayDurationSeconds: Long = 0L,
+    val activeMonthCalls: Int = 0,
+    val activeMonthDurationSeconds: Long = 0L,
+    val behaviorInsights: CallBehaviorInsights = CallBehaviorInsights(),
+    val longestCalls: List<LongestCallHighlight> = emptyList(),
 )
 
 data class WeeklyDayBucket(

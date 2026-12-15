@@ -263,6 +263,11 @@ fun CallScopeAppShell(
                             onSelectCalendarMode = onSelectCalendarMode,
                             onNavigateCalendarPrevious = onNavigateCalendarPrevious,
                             onNavigateCalendarNext = onNavigateCalendarNext,
+                            onOpenContact = { key ->
+                                onSelectContactProfile(key)
+                                selectedCallsSubTab = CallsSubTab.PEOPLE
+                                selectedTab = MainTab.CALLS
+                            },
                         )
                     }
                 }

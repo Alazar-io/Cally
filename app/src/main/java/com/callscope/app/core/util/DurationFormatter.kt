@@ -93,4 +93,33 @@ object DurationFormatter {
             lowerLabel = "$stepHours h",
         )
     }
+
+    /** Formats 0..23 as readable 12-hour AM/PM clock hour (e.g., 0 -> "12 AM", 15 -> "3 PM"). */
+    fun formatHourAmPm(hour: Int): String {
+        val normalized = ((hour % 24) + 24) % 24
+        val period = if (normalized < 12) "AM" else "PM"
+        val display = when (val h12 = normalized % 12) {
+            0 -> 12
+            else -> h12
+        }
+        return "$display $period"
+    }
+
+    /** Compact axis tick for dense 24h charts (e.g., "12a", "6a", "12p", "6p", "11p"). */
+    fun formatHourAxisCompact(hour: Int): String {
+        val normalized = ((hour % 24) + 24) % 24
+        val suffix = if (normalized < 12) "a" else "p"
+        val display = when (val h12 = normalized % 12) {
+            0 -> 12
+            else -> h12
+        }
+        return "$display$suffix"
+    }
+
+    /** Human-friendly 1-hour slot label (e.g., "3 AM – 4 AM", "11 PM – 12 AM"). */
+    fun formatHourWindowAmPm(hour: Int): String {
+        val start = formatHourAmPm(hour)
+        val end = formatHourAmPm((hour + 1) % 24)
+        return "$start – $end"
+    }
 }

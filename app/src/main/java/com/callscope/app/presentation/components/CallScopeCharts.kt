@@ -67,30 +67,13 @@ fun ChartStyleTogglePill(
     onSelectStyle: (ChartDisplayStyle) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    SegmentedOptionPill(
+        options = ChartDisplayStyle.entries,
+        selected = style,
+        labelSelector = { it.label },
+        onSelect = onSelectStyle,
         modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-    ) {
-        Row(modifier = Modifier.padding(3.dp)) {
-            ChartDisplayStyle.entries.forEach { entry ->
-                val selected = entry == style
-                Surface(
-                    onClick = { onSelectStyle(entry) },
-                    shape = MaterialTheme.shapes.extraSmall,
-                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                ) {
-                    Text(
-                        text = entry.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                    )
-                }
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -99,25 +82,43 @@ fun OutcomeStyleTogglePill(
     onSelectStyle: (OutcomeChartStyle) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    SegmentedOptionPill(
+        options = OutcomeChartStyle.entries,
+        selected = style,
+        labelSelector = { it.label },
+        onSelect = onSelectStyle,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun <T> SegmentedOptionPill(
+    options: List<T>,
+    selected: T,
+    labelSelector: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val semantic = LocalSemanticCallColors.current
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(18.dp),
+        color = semantic.heroContainer,
     ) {
         Row(modifier = Modifier.padding(3.dp)) {
-            OutcomeChartStyle.entries.forEach { entry ->
-                val selected = entry == style
+            options.forEach { entry ->
+                val isSelected = entry == selected
                 Surface(
-                    onClick = { onSelectStyle(entry) },
-                    shape = MaterialTheme.shapes.extraSmall,
-                    color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                    onClick = { onSelect(entry) },
+                    shape = RoundedCornerShape(15.dp),
+                    color = if (isSelected) semantic.accentLime else Color.Transparent,
                 ) {
                     Text(
-                        text = entry.label,
+                        text = labelSelector(entry),
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) semantic.onAccentLime else Color.White.copy(alpha = 0.84f),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
             }
@@ -271,7 +272,7 @@ fun PatternTrendChart(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        listOf("00h", "06h", "12h", "18h", "23h").forEach { lbl ->
+                        listOf("12 AM", "6 AM", "12 PM", "6 PM", "11 PM").forEach { lbl ->
                             Text(
                                 text = lbl,
                                 style = MaterialTheme.typography.labelSmall,
@@ -562,7 +563,7 @@ fun WeekdayHourHeatmap(
             val (day, hour) = activeSelection
             val count = heatmapCounts[day to hour] ?: 0
             val dayName = day.name.lowercase(Locale.US).replaceFirstChar { it.titlecase(Locale.US) }
-            val nextHour = (hour + 1) % 24
+            val windowLabel = DurationFormatter.formatHourWindowAmPm(hour)
             Surface(
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -575,7 +576,7 @@ fun WeekdayHourHeatmap(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "$dayName • ${"%02d".format(hour)}:00–${"%02d".format(nextHour)}:00",
+                        text = "$dayName • $windowLabel",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -651,7 +652,7 @@ fun WeekdayHourHeatmap(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf("00", "06", "12", "18", "23").forEach { label ->
+            listOf("12 AM", "6 AM", "12 PM", "6 PM", "11 PM").forEach { label ->
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,

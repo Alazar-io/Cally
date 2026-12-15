@@ -336,6 +336,38 @@ class CallyUiRenderTest {
                     }
                 }
             }
+
+            captureComposeScreen(
+                scenario = scenario,
+                outFile = File(outDir, "cally_insights_calendar_card.png"),
+            ) {
+                CallScopeTheme(themeMode = ThemeMode.LIGHT) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CallySectionHeader(
+                                title = "Calling Activity Calendar",
+                                subtitle = "Local-time daily volume & missed-call history",
+                            )
+                            sampleState.calendarSnapshot?.let { snap ->
+                                com.callscope.app.presentation.components.CallingCalendarSection(
+                                    snapshot = snap,
+                                    onSelectMode = {},
+                                    onNavigatePrevious = {},
+                                    onNavigateNext = {},
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         val expectedFiles = listOf(
@@ -354,6 +386,7 @@ class CallyUiRenderTest {
             "cally_weekly_detail_dark.png",
             "cally_pattern_explorer_light.png",
             "cally_insights_heatmap.png",
+            "cally_insights_calendar_card.png",
         )
         for (name in expectedFiles) {
             val file = File(outDir, name)
