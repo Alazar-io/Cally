@@ -10,6 +10,8 @@ import com.callscope.app.domain.backup.BackupCodec
 import com.callscope.app.domain.backup.BackupDocument
 import com.callscope.app.domain.backup.RestoreMode
 import com.callscope.app.domain.backup.RestoreResult
+import com.callscope.app.domain.history.HistoryCallTypeFilter
+import com.callscope.app.domain.history.HistoryDateFilter
 import com.callscope.app.domain.model.ArchivedCallRecord
 import com.callscope.app.domain.model.BackgroundScheduleState
 import com.callscope.app.domain.model.BackgroundSyncScheduleInfo
@@ -375,6 +377,66 @@ class CallArchiveViewModelTest {
         assertEquals("contact 2", viewModel.uiState.value.contactsQuery)
         assertEquals(1, viewModel.uiState.value.contactProfiles.size)
         assertEquals(4, viewModel.uiState.value.weeklyReports.size)
+        job.cancel()
+    }
+
+    @Test
+    fun `independent permissions and compact history filters operate independently and clear cleanly`() = runTest {
+        val repo = FakeCallArchiveRepository()
+        val contactsRepo = FakeContactsRepository()
+        val scheduler = FakeSyncScheduler()
+        val viewModel = CallArchiveViewModel(
+            repository = repo,
+            contactsRepository = contactsRepo,
+            syncScheduler = scheduler,
+            themePreferences = FakeThemePreferences(),
+            clockEpochMs = { 1_700_000_000_000L },
+            computationDispatcher = testDispatcher,
+        )
+        val job = backgroundScope.launch { viewModel.uiState.collect {} }
+
+        // Contacts granted while Call Log denied: contacts directory resolves without syncing calls
+        viewModel.updateEnvironmentAndPermission(
+            permissionState = CallLogPermissionState.DENIED_CAN_RETRY,
+            contactsPermissionGranted = true,
+            contactsPermissionState = CallLogPermissionState.GRANTED,
+            diagnostics = diagnostics,
+        )
+        advanceUntilIdle()
+        assertEquals(CallLogPermissionState.DENIED_CAN_RETRY, viewModel.uiState.value.permissionState)
+        assertEquals(CallLogPermissionState.GRANTED, viewModel.uiState.value.contactsPermissionState)
+        assertEquals(1, contactsRepo.refreshCalls)
+        assertTrue(repo.recordedCalls.isEmpty())
+        assertEquals(0, viewModel.uiState.value.totalArchivedCount)
+
+        // Call Log granted while Contacts denied/blocked: call sync runs, analytics stay populated
+        viewModel.updateEnvironmentAndPermission(
+            permissionState = CallLogPermissionState.GRANTED,
+            contactsPermissionGranted = false,
+            contactsPermissionState = CallLogPermissionState.PERMANENTLY_DENIED_OR_BLOCKED,
+            diagnostics = diagnostics,
+        )
+        advanceUntilIdle()
+        assertEquals(CallLogPermissionState.GRANTED, viewModel.uiState.value.permissionState)
+        assertEquals(CallLogPermissionState.PERMANENTLY_DENIED_OR_BLOCKED, viewModel.uiState.value.contactsPermissionState)
+        assertEquals(1, repo.recordedCalls.size)
+        assertTrue(viewModel.uiState.value.totalArchivedCount > 0)
+
+        // Combined History filters + clear-all
+        val baselineCount = viewModel.uiState.value.filteredHistoryRecords.size
+        assertTrue(baselineCount > 0)
+        viewModel.selectHistoryTypeFilter(HistoryCallTypeFilter.MISSED)
+        viewModel.selectHistoryDateFilter(HistoryDateFilter.LAST_30_DAYS)
+        advanceUntilIdle()
+        assertEquals(HistoryCallTypeFilter.MISSED, viewModel.uiState.value.historyTypeFilter)
+        assertEquals(HistoryDateFilter.LAST_30_DAYS, viewModel.uiState.value.historyDateFilter)
+        assertTrue(viewModel.uiState.value.filteredHistoryRecords.size <= baselineCount)
+
+        viewModel.selectHistoryTypeFilter(HistoryCallTypeFilter.ALL)
+        viewModel.selectHistoryDateFilter(HistoryDateFilter.ALL_TIME)
+        viewModel.selectHistorySimFilter(null)
+        advanceUntilIdle()
+        assertEquals(baselineCount, viewModel.uiState.value.filteredHistoryRecords.size)
         job.cancel()
     }
 }

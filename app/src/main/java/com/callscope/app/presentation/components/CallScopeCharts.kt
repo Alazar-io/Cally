@@ -533,7 +533,7 @@ fun WeekdayHourHeatmap(
     modifier: Modifier = Modifier,
 ) {
     val activeColor = MaterialTheme.colorScheme.primary
-    val peakColor = MaterialTheme.colorScheme.secondary
+    val peakColor = MaterialTheme.colorScheme.tertiary
     val emptyColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
     val selectedOutline = MaterialTheme.colorScheme.onSurface
     val safeMax = maxCount.coerceAtLeast(1)

@@ -61,6 +61,7 @@ import java.util.Locale
 data class CallArchiveUiState(
     val permissionState: CallLogPermissionState = CallLogPermissionState.NOT_REQUESTED,
     val contactsPermissionGranted: Boolean = false,
+    val contactsPermissionState: CallLogPermissionState = CallLogPermissionState.NOT_REQUESTED,
     val phoneStatePermissionGranted: Boolean = false,
     val diagnostics: DeviceInstallDiagnostics? = null,
     val isSyncing: Boolean = false,
@@ -131,6 +132,7 @@ private data class BaseComputedState(
 private data class ControlState(
     val permissionState: CallLogPermissionState = CallLogPermissionState.NOT_REQUESTED,
     val contactsPermissionGranted: Boolean = false,
+    val contactsPermissionState: CallLogPermissionState = CallLogPermissionState.NOT_REQUESTED,
     val phoneStatePermissionGranted: Boolean = false,
     val diagnostics: DeviceInstallDiagnostics? = null,
     val isSyncing: Boolean = false,
@@ -337,6 +339,11 @@ class CallArchiveViewModel(
         CallArchiveUiState(
             permissionState = control.permissionState,
             contactsPermissionGranted = control.contactsPermissionGranted,
+            contactsPermissionState = if (control.contactsPermissionGranted) {
+                CallLogPermissionState.GRANTED
+            } else {
+                control.contactsPermissionState
+            },
             phoneStatePermissionGranted = control.phoneStatePermissionGranted,
             diagnostics = control.diagnostics,
             isSyncing = control.isSyncing || dbInProgress,
@@ -385,6 +392,11 @@ class CallArchiveViewModel(
     fun updateEnvironmentAndPermission(
         permissionState: CallLogPermissionState,
         contactsPermissionGranted: Boolean = controlState.value.contactsPermissionGranted,
+        contactsPermissionState: CallLogPermissionState = if (contactsPermissionGranted) {
+            CallLogPermissionState.GRANTED
+        } else {
+            controlState.value.contactsPermissionState
+        },
         phoneStatePermissionGranted: Boolean = controlState.value.phoneStatePermissionGranted,
         diagnostics: DeviceInstallDiagnostics,
     ) {
@@ -395,6 +407,7 @@ class CallArchiveViewModel(
             it.copy(
                 permissionState = permissionState,
                 contactsPermissionGranted = contactsPermissionGranted,
+                contactsPermissionState = contactsPermissionState,
                 phoneStatePermissionGranted = phoneStatePermissionGranted,
                 diagnostics = diagnostics,
                 errorMessage = if (permissionState != CallLogPermissionState.GRANTED) null else it.errorMessage,

@@ -9,9 +9,11 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -108,7 +110,73 @@ class CallyUiRenderTest {
                 outFile = File(outDir, "cally_history.png"),
             ) {
                 CallScopeTheme(themeMode = ThemeMode.LIGHT) {
-                    RenderShell(sampleState.copy(themeMode = ThemeMode.LIGHT), MainTab.HISTORY)
+                    val activeHistoryState = sampleState.copy(
+                        themeMode = ThemeMode.LIGHT,
+                        historyDateFilter = HistoryDateFilter.LAST_30_DAYS,
+                        historyTypeFilter = HistoryCallTypeFilter.ALL,
+                    )
+                    RenderShell(activeHistoryState, MainTab.HISTORY)
+                }
+            }
+
+            captureComposeScreen(
+                scenario = scenario,
+                outFile = File(outDir, "cally_history_filter_sheet.png"),
+            ) {
+                CallScopeTheme(themeMode = ThemeMode.LIGHT) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.42f)),
+                        contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+                    ) {
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            com.callscope.app.presentation.history.HistoryFilterSheetContent(
+                                initialDateFilter = HistoryDateFilter.LAST_30_DAYS,
+                                initialTypeFilter = HistoryCallTypeFilter.OUTGOING,
+                                initialSimAccountId = "0",
+                                simInventory = sampleState.simInventory,
+                                onApply = { _, _, _ -> },
+                                onClearAll = {},
+                                modifier = Modifier.padding(top = 20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            captureComposeScreen(
+                scenario = scenario,
+                outFile = File(outDir, "cally_first_launch_splash.png"),
+            ) {
+                CallScopeTheme(themeMode = ThemeMode.LIGHT) {
+                    com.callscope.app.presentation.components.CallyLaunchSplash()
+                }
+            }
+
+            captureComposeScreen(
+                scenario = scenario,
+                outFile = File(outDir, "cally_first_launch_denied_notice.png"),
+            ) {
+                CallScopeTheme(themeMode = ThemeMode.LIGHT) {
+                    val deniedState = sampleState.copy(
+                        themeMode = ThemeMode.LIGHT,
+                        permissionState = CallLogPermissionState.PERMANENTLY_DENIED_OR_BLOCKED,
+                        contactsPermissionGranted = false,
+                        contactsPermissionState = CallLogPermissionState.DENIED_CAN_RETRY,
+                        diagnostics = DeviceInstallDiagnostics(
+                            manufacturer = "samsung",
+                            model = "SM-A155F",
+                            androidVersion = "15",
+                            sdkInt = 35,
+                            installerPackage = "com.google.android.packageinstaller",
+                        ),
+                    )
+                    RenderShell(deniedState, MainTab.OVERVIEW)
                 }
             }
 
@@ -242,6 +310,9 @@ class CallyUiRenderTest {
             "cally_overview_light.png",
             "cally_overview_dark.png",
             "cally_history.png",
+            "cally_history_filter_sheet.png",
+            "cally_first_launch_splash.png",
+            "cally_first_launch_denied_notice.png",
             "cally_contacts.png",
             "cally_insights_calendar_light.png",
             "cally_insights_calendar_dark.png",

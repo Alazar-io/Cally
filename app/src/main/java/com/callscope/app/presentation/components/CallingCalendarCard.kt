@@ -550,10 +550,10 @@ private fun resolveTilePalette(
         }
     } else {
         when {
-            ratio <= 0.25f -> TilePalette(Color(0xFFE0F0EC), Color(0xFF172B2B), Color(0xFF075E63), false)
-            ratio <= 0.50f -> TilePalette(Color(0xFFB8DCD5), Color(0xFF0A3032), Color(0xFF075E63), false)
-            ratio <= 0.75f -> TilePalette(Color(0xFF62B5AC), Color(0xFF062526), Color(0xFF042022), false)
-            else -> TilePalette(Color(0xFF075E63), Color(0xFFFFFFFF), Color(0xFFE0F4F1), true)
+            ratio <= 0.25f -> TilePalette(Color(0xFFEAEFED), Color(0xFF081D0F), Color(0xFF075E63), false)
+            ratio <= 0.50f -> TilePalette(Color(0xFFC5DBD3), Color(0xFF081D0F), Color(0xFF075E63), false)
+            ratio <= 0.75f -> TilePalette(Color(0xFF68A398), Color(0xFFFFFFFF), Color(0xFFF1F7F5), false)
+            else -> TilePalette(Color(0xFF075E63), Color(0xFFFFFFFF), Color(0xFFDDF2EE), true)
         }
     }
 }
@@ -564,7 +564,7 @@ private fun CalendarIntensityLegend(isDark: Boolean) {
     val swatches = if (isDark) {
         listOf(Color(0xFF163A3E), Color(0xFF1A4B50), Color(0xFF1F666B), Color(0xFF288985))
     } else {
-        listOf(Color(0xFFE0F0EC), Color(0xFFB8DCD5), Color(0xFF62B5AC), Color(0xFF075E63))
+        listOf(Color(0xFFEAEFED), Color(0xFFC5DBD3), Color(0xFF68A398), Color(0xFF075E63))
     }
 
     Row(

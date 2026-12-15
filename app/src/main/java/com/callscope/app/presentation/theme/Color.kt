@@ -5,42 +5,45 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
 /**
- * CALLY Brand & Material 3 Design Palette:
- * - Light: Calm sage-tinted canvas (#F4F7F4), crisp #FFFFFF surfaces, Deep Teal (#075E63) & #138A87.
- * - Dark: Deep Midnight Navy (#081B32) canvas, Deep Teal Charcoal (#102A2C / #193A3C) hierarchy,
- *   Sapphire Blue (#78A9FF) primary actions, and Aqua Mint (#66C6B5) insight accents.
+ * CALLY Design Palette:
+ * - Light: Dribbble Smart-Analytics editorial aesthetic adapted to Deep Teal:
+ *   Soft neutral canvas (#F1F2F3), crisp #FFFFFF cards, Deep Teal (#075E63) & Forest-Teal (#082D26),
+ *   Muted Sage (#8DA299), Crisp Blue (#2E8AE1 / #1566B6), Warm Amber (#E6A611), Warm Copper (#B75F26).
+ * - Dark: Retained signature identity:
+ *   Midnight Navy canvas (#081B32), Deep Teal Charcoal main cards (#102A2C), secondary (#193A3C),
+ *   Sapphire Blue primary action (#78A9FF), Aqua Teal accent (#66C6B5), crisp ivory text (#F4F7FC / #B8DCD5).
  */
 object CallScopePalette {
     val LightScheme = lightColorScheme(
         primary = Color(0xFF075E63),
         onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFB8DCD5),
+        primaryContainer = Color(0xFFD6EAE6),
         onPrimaryContainer = Color(0xFF053336),
-        secondary = Color(0xFF138A87),
+        secondary = Color(0xFF8DA299),
         onSecondary = Color(0xFFFFFFFF),
-        secondaryContainer = Color(0xFFD9EEEA),
-        onSecondaryContainer = Color(0xFF0D3B39),
-        tertiary = Color(0xFF1D4E89),
+        secondaryContainer = Color(0xFFE5ECE9),
+        onSecondaryContainer = Color(0xFF192E26),
+        tertiary = Color(0xFF2E8AE1),
         onTertiary = Color(0xFFFFFFFF),
-        tertiaryContainer = Color(0xFFD9E6F7),
-        onTertiaryContainer = Color(0xFF0A2444),
-        background = Color(0xFFF2F6F5),
-        onBackground = Color(0xFF132626),
+        tertiaryContainer = Color(0xFFE0EFFC),
+        onTertiaryContainer = Color(0xFF1566B6),
+        background = Color(0xFFF1F2F3),
+        onBackground = Color(0xFF081D0F),
         surface = Color(0xFFFFFFFF),
-        onSurface = Color(0xFF132626),
-        surfaceVariant = Color(0xFFE6EFED),
-        onSurfaceVariant = Color(0xFF536664),
+        onSurface = Color(0xFF081D0F),
+        surfaceVariant = Color(0xFFE7EAE8),
+        onSurfaceVariant = Color(0xFF5D6E66),
         surfaceContainerLowest = Color(0xFFFFFFFF),
-        surfaceContainerLow = Color(0xFFF7FAF7),
-        surfaceContainer = Color(0xFFEFF4F1),
-        surfaceContainerHigh = Color(0xFFE5ECE8),
-        surfaceContainerHighest = Color(0xFFDCE5E0),
-        outline = Color(0xFFB8C7C4),
-        outlineVariant = Color(0xFFDCE5E2),
-        error = Color(0xFFB42318),
+        surfaceContainerLow = Color(0xFFF7F8F8),
+        surfaceContainer = Color(0xFFEDEFF0),
+        surfaceContainerHigh = Color(0xFFE4E8E6),
+        surfaceContainerHighest = Color(0xFFDCE1DF),
+        outline = Color(0xFFC1CBC6),
+        outlineVariant = Color(0xFFE1E5E3),
+        error = Color(0xFFB75F26),
         onError = Color(0xFFFFFFFF),
-        errorContainer = Color(0xFFFEE4E2),
-        onErrorContainer = Color(0xFF7A271A),
+        errorContainer = Color(0xFFFBE9DF),
+        onErrorContainer = Color(0xFF6B320D),
     )
 
     val DarkScheme = darkColorScheme(
@@ -56,12 +59,12 @@ object CallScopePalette {
         onTertiary = Color(0xFF082246),
         tertiaryContainer = Color(0xFF193A3C),
         onTertiaryContainer = Color(0xFFF4F7FC),
-        background = Color(0xFF07172B),
+        background = Color(0xFF081B32),
         onBackground = Color(0xFFF4F7FC),
-        surface = Color(0xFF0F282C),
+        surface = Color(0xFF102A2C),
         onSurface = Color(0xFFF4F7FC),
-        surfaceVariant = Color(0xFF183A3E),
-        onSurfaceVariant = Color(0xFFB5DBD4),
+        surfaceVariant = Color(0xFF193A3C),
+        onSurfaceVariant = Color(0xFFB8DCD5),
         surfaceContainerLowest = Color(0xFF061629),
         surfaceContainerLow = Color(0xFF0D2337),
         surfaceContainer = Color(0xFF102A2C),
@@ -89,15 +92,15 @@ data class SemanticCallColors(
 )
 
 val LightSemanticCallColors = SemanticCallColors(
-    incoming = Color(0xFF138A87),
-    outgoing = Color(0xFF075E63),
-    missed = Color(0xFFC0392B),
-    rejected = Color(0xFFB45309),
-    blocked = Color(0xFF687A78),
-    highlight = Color(0xFFB8DCD5),
-    heroContainer = Color(0xFF075E63),
-    heroOnContainer = Color(0xFFF4F7F4),
-    subtleText = Color(0xFF687A78),
+    incoming = Color(0xFF075E63),
+    outgoing = Color(0xFF2E8AE1),
+    missed = Color(0xFFB75F26),
+    rejected = Color(0xFFE6A611),
+    blocked = Color(0xFF8DA299),
+    highlight = Color(0xFFD6EAE6),
+    heroContainer = Color(0xFF082D26),
+    heroOnContainer = Color(0xFFF7F9F8),
+    subtleText = Color(0xFF6B7D75),
 )
 
 val DarkSemanticCallColors = SemanticCallColors(
@@ -107,7 +110,7 @@ val DarkSemanticCallColors = SemanticCallColors(
     rejected = Color(0xFFFCD34D),
     blocked = Color(0xFF8AA8A4),
     highlight = Color(0xFFA9C9FF),
-    heroContainer = Color(0xFF133339),
+    heroContainer = Color(0xFF102A2C),
     heroOnContainer = Color(0xFFF4F7FC),
     subtleText = Color(0xFF8FB6B0),
 )

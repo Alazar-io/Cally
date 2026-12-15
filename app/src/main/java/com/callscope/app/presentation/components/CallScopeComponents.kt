@@ -9,13 +9,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,10 +34,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.core.util.PhoneNumberMasker
@@ -56,11 +58,13 @@ fun CallScopeCard(
     containerColor: Color = MaterialTheme.colorScheme.surface,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         color = containerColor,
-        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
+        shadowElevation = if (isLight) 1.dp else 0.dp,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLight) 0.55f else 0.25f)),
     ) {
         Column(
             modifier = Modifier
@@ -121,11 +125,13 @@ fun StatMetricTile(
     accentColor: Color = MaterialTheme.colorScheme.primary,
     containerColor: Color = MaterialTheme.colorScheme.surface,
 ) {
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     Surface(
         modifier = modifier,
         shape = MaterialTheme.shapes.large,
         color = containerColor,
-        border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
+        shadowElevation = if (isLight) 1.dp else 0.dp,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLight) 0.55f else 0.22f)),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = CallScopeSpacing.md, vertical = CallScopeSpacing.md),
@@ -284,83 +290,210 @@ fun CallDirectionGlyph(
 }
 
 @Composable
+fun CallyLaunchSplash(
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                CallyLauncherPreviewBadge(size = 76.dp)
+                Text(
+                    text = "CALLY",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.4.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = "Your calls. Your patterns. Your insights.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun PermissionBannerCard(
     permissionState: CallLogPermissionState,
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
+    isPotentiallySideloadRestricted: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (permissionState == CallLogPermissionState.GRANTED) return
 
-    val (title, body) = when (permissionState) {
+    val semantic = LocalSemanticCallColors.current
+    val (title, body, primaryActionLabel, primaryAction) = when (permissionState) {
         CallLogPermissionState.NOT_REQUESTED ->
-            "Call log access needed" to
-                "CALLY reads your device call log locally to build offline analytics. Your data never leaves your phone."
+            Quad(
+                "Call log sync is ready",
+                "Allow Call logs access so CALLY can analyze your cellular call history locally.",
+                "Allow",
+                onRequestPermission,
+            )
+
         CallLogPermissionState.DENIED_CAN_RETRY ->
-            "Call log permission denied" to
-                "New calls cannot be synced without READ_CALL_LOG. Previously archived records remain safe on-device."
+            Quad(
+                "Call log access paused",
+                "Call history sync requires READ_CALL_LOG. Archived records remain safe on-device.",
+                "Enable",
+                onRequestPermission,
+            )
+
         CallLogPermissionState.PERMANENTLY_DENIED_OR_BLOCKED ->
-            "Permission unavailable in prompt" to
-                "Open App Settings to enable Call logs permission, or allow restricted settings for sideloaded installs."
-        CallLogPermissionState.GRANTED -> "" to ""
+            Quad(
+                "Enable call log in Settings",
+                if (isPotentiallySideloadRestricted) {
+                    "For sideloaded Android 13+ installs, open App Settings → ⋮ → Allow restricted settings, then allow Call logs."
+                } else {
+                    "Open App Settings → Permissions → Call logs to resume local call-log synchronization."
+                },
+                "Settings",
+                onOpenAppSettings,
+            )
+
+        CallLogPermissionState.GRANTED -> Quad("", "", "", {})
     }
 
-    Card(
+    CompactNoticeStrip(
+        title = title,
+        body = body,
+        dotColor = semantic.rejected,
+        primaryLabel = primaryActionLabel,
+        onPrimaryAction = primaryAction,
+        secondaryLabel = if (permissionState == CallLogPermissionState.DENIED_CAN_RETRY) "Settings" else null,
+        onSecondaryAction = if (permissionState == CallLogPermissionState.DENIED_CAN_RETRY) onOpenAppSettings else null,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun CompactContactsPermissionNotice(
+    contactsPermissionState: CallLogPermissionState,
+    onRequestContactsPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (contactsPermissionState == CallLogPermissionState.GRANTED) return
+
+    val isBlocked = contactsPermissionState == CallLogPermissionState.PERMANENTLY_DENIED_OR_BLOCKED
+    CompactNoticeStrip(
+        title = if (isBlocked) "Contacts access disabled" else "Unify multi-number contacts",
+        body = if (isBlocked) {
+            "Enable Contacts in App Settings to resolve names across mobile, work, and home numbers."
+        } else {
+            "Allow Contacts permission to combine multiple numbers under one person. Call history stays active either way."
+        },
+        dotColor = MaterialTheme.colorScheme.primary,
+        primaryLabel = if (isBlocked) "Settings" else "Allow",
+        onPrimaryAction = if (isBlocked) onOpenAppSettings else onRequestContactsPermission,
+        secondaryLabel = if (contactsPermissionState == CallLogPermissionState.DENIED_CAN_RETRY) "Settings" else null,
+        onSecondaryAction = if (contactsPermissionState == CallLogPermissionState.DENIED_CAN_RETRY) onOpenAppSettings else null,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun CompactNoticeStrip(
+    title: String,
+    body: String,
+    dotColor: Color,
+    primaryLabel: String,
+    onPrimaryAction: () -> Unit,
+    secondaryLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = if (isLight) 0.75.dp else 0.dp,
+        border = BorderStroke(
+            0.75.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLight) 0.65f else 0.30f),
         ),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(CallScopeSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                .padding(horizontal = CallScopeSpacing.md, vertical = CallScopeSpacing.md),
+            horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
             )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm)) {
-                when (permissionState) {
-                    CallLogPermissionState.NOT_REQUESTED -> {
-                        Button(onClick = onRequestPermission) {
-                            Text("Grant Access")
-                        }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Surface(
+                    onClick = onPrimaryAction,
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = primaryLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+                if (secondaryLabel != null && onSecondaryAction != null) {
+                    TextButton(
+                        onClick = onSecondaryAction,
+                        modifier = Modifier.height(28.dp),
+                    ) {
+                        Text(
+                            text = secondaryLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                     }
-
-                    CallLogPermissionState.DENIED_CAN_RETRY -> {
-                        Button(onClick = onRequestPermission) {
-                            Text("Retry")
-                        }
-                        OutlinedButton(onClick = onOpenAppSettings) {
-                            Text("App Settings")
-                        }
-                    }
-
-                    CallLogPermissionState.PERMANENTLY_DENIED_OR_BLOCKED -> {
-                        Button(onClick = onOpenAppSettings) {
-                            Text("Open Settings")
-                        }
-                        OutlinedButton(onClick = onRequestPermission) {
-                            Text("Retry")
-                        }
-                    }
-
-                    CallLogPermissionState.GRANTED -> Unit
                 }
             }
         }
     }
 }
+
+private data class Quad<A, B, C, D>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D,
+)
 
 @Composable
 fun LoadingStateCard(
@@ -558,13 +691,15 @@ fun CallRecordRowCard(
         }
     }
 
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     if (onClick != null) {
         Surface(
             modifier = modifier.fillMaxWidth(),
             onClick = onClick,
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
+            shadowElevation = if (isLight) 0.75.dp else 0.dp,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLight) 0.50f else 0.22f)),
             content = cardContent,
         )
     } else {
@@ -572,7 +707,8 @@ fun CallRecordRowCard(
             modifier = modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f)),
+            shadowElevation = if (isLight) 0.75.dp else 0.dp,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isLight) 0.50f else 0.22f)),
             content = cardContent,
         )
     }

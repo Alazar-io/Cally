@@ -70,6 +70,7 @@ fun OverviewScreen(
                     permissionState = uiState.permissionState,
                     onRequestPermission = onRequestPermission,
                     onOpenAppSettings = onOpenAppSettings,
+                    isPotentiallySideloadRestricted = uiState.diagnostics?.isPotentiallySideloadRestricted == true,
                 )
             }
         }
@@ -156,7 +157,7 @@ fun OverviewScreen(
                         message = if (uiState.permissionState == CallLogPermissionState.GRANTED) {
                             "Run a sync to copy your device call history into CALLY's local archive."
                         } else {
-                            "Grant READ_CALL_LOG access above so CALLY can analyze your cellular call activity locally."
+                            "Once call log access is enabled, CALLY imports and analyzes your cellular call history locally."
                         },
                         actionLabel = if (uiState.permissionState == CallLogPermissionState.GRANTED) "Sync Now" else null,
                         onAction = if (uiState.permissionState == CallLogPermissionState.GRANTED) onSyncNow else null,

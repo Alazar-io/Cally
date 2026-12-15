@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.LinearProgressIndicator
@@ -42,6 +41,7 @@ import com.callscope.app.presentation.components.CallRecordRowCard
 import com.callscope.app.presentation.components.CallScopeCard
 import com.callscope.app.presentation.components.CallySectionHeader
 import com.callscope.app.presentation.components.EmptyStateCard
+import com.callscope.app.presentation.components.CompactContactsPermissionNotice
 import com.callscope.app.presentation.components.ErrorStateCard
 import com.callscope.app.presentation.components.InitialsAvatar
 import com.callscope.app.presentation.components.StatMetricTile
@@ -57,6 +57,7 @@ fun ContactsScreen(
     onSelectProfile: (String?) -> Unit,
     onRequestContactsPermission: () -> Unit,
     onRefreshContacts: () -> Unit,
+    onOpenAppSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val selected = uiState.selectedContactProfile
@@ -91,20 +92,11 @@ fun ContactsScreen(
     ) {
         if (!uiState.contactsPermissionGranted) {
             item(key = "contacts_permission_card") {
-                CallScopeCard(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)) {
-                    Text(
-                        text = "Unify multi-number contacts",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = "Grant READ_CONTACTS so CALLY can combine mobile, work, and home numbers under one person. Call history remains fully usable without it.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Button(onClick = onRequestContactsPermission) {
-                        Text("Grant Contacts Access")
-                    }
-                }
+                CompactContactsPermissionNotice(
+                    contactsPermissionState = uiState.contactsPermissionState,
+                    onRequestContactsPermission = onRequestContactsPermission,
+                    onOpenAppSettings = onOpenAppSettings,
+                )
             }
         } else {
             item(key = "contacts_directory_bar") {

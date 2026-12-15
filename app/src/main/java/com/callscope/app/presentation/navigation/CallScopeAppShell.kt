@@ -226,6 +226,7 @@ fun CallScopeAppShell(
                             onSelectProfile = onSelectContactProfile,
                             onRequestContactsPermission = onRequestContactsPermission,
                             onRefreshContacts = onRefreshContacts,
+                            onOpenAppSettings = onOpenAppSettings,
                         )
 
                         MainTab.INSIGHTS.name -> InsightsScreen(
