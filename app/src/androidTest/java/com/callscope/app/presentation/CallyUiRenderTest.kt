@@ -323,8 +323,16 @@ class CallyUiRenderTest {
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             CallySectionHeader(
-                                title = "Weekly-by-Hour Heatmap",
-                                subtitle = "Unified Forest-Emerald & Chartreuse-Lime activity intensity",
+                                title = "Activity Heatmap",
+                                subtitle = "GitHub-style all-archive grid + filterable Weekly 24h mode",
+                            )
+                            com.callscope.app.presentation.components.ActivityHeatmapCard(
+                                records = sampleState.archivedRecords,
+                                selectedPeriod = sampleState.selectedPeriod,
+                            )
+                            CallySectionHeader(
+                                title = "Weekly Rhythm (AM/PM)",
+                                subtitle = "Day × Hour local-time slot breakdown",
                             )
                             CallScopeCard {
                                 WeekdayHourHeatmap(
@@ -339,9 +347,10 @@ class CallyUiRenderTest {
 
             captureComposeScreen(
                 scenario = scenario,
-                outFile = File(outDir, "cally_insights_calendar_card.png"),
+                outFile = File(outDir, "cally_insights_facts.png"),
             ) {
                 CallScopeTheme(themeMode = ThemeMode.LIGHT) {
+                    val analytics = sampleState.analytics!!
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background,
@@ -353,17 +362,14 @@ class CallyUiRenderTest {
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             CallySectionHeader(
-                                title = "Calling Activity Calendar",
-                                subtitle = "Local-time daily volume & missed-call history",
+                                title = "Facts About You",
+                                subtitle = "Personal calling highlights for ${analytics.period.label}",
                             )
-                            sampleState.calendarSnapshot?.let { snap ->
-                                com.callscope.app.presentation.components.CallingCalendarSection(
-                                    snapshot = snap,
-                                    onSelectMode = {},
-                                    onNavigatePrevious = {},
-                                    onNavigateNext = {},
-                                )
-                            }
+                            com.callscope.app.presentation.insights.PersonalFactsHeroCard(
+                                analytics = analytics,
+                                isLight = true,
+                                onOpenContact = null,
+                            )
                         }
                     }
                 }
@@ -386,7 +392,7 @@ class CallyUiRenderTest {
             "cally_weekly_detail_dark.png",
             "cally_pattern_explorer_light.png",
             "cally_insights_heatmap.png",
-            "cally_insights_calendar_card.png",
+            "cally_insights_facts.png",
         )
         for (name in expectedFiles) {
             val file = File(outDir, name)

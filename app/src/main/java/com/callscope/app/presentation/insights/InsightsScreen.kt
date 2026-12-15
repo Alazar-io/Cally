@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -38,13 +38,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.analytics.AnalyticsPeriod
 import com.callscope.app.domain.analytics.CalendarPeriodMode
 import com.callscope.app.domain.analytics.CallAnalyticsSnapshot
+import com.callscope.app.domain.analytics.HourBucket
+import com.callscope.app.domain.analytics.WeekdayBucket
+import com.callscope.app.presentation.components.ActivityHeatmapCard
 import com.callscope.app.presentation.components.CallBreakdownBar
 import com.callscope.app.presentation.components.CallOutcomeDonutChart
 import com.callscope.app.presentation.components.CallScopeCard
@@ -57,7 +64,6 @@ import com.callscope.app.presentation.components.InitialsAvatar
 import com.callscope.app.presentation.components.OutcomeChartStyle
 import com.callscope.app.presentation.components.OutcomeStyleTogglePill
 import com.callscope.app.presentation.components.PatternTrendChart
-import com.callscope.app.presentation.components.WeekdayHourHeatmap
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.theme.CallScopeSpacing
 import com.callscope.app.presentation.theme.LocalSemanticCallColors
@@ -65,9 +71,10 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 
 private val PeakDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
-private val PeakMonthFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
+private val PeakMonthFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
 private val LongestCallDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US)
 
 private enum class PatternDimension(val label: String) {
@@ -115,11 +122,52 @@ fun InsightsScreen(
             item(key = "insights_empty") {
                 EmptyStateCard(
                     title = "Waiting for archived records",
-                    message = "Import your call history first so CALLY can compute calling peaks, habits, heatmaps, and calendars locally.",
+                    message = "Import your call history first so CALLY can compute your calendar, activity heatmap, personal facts, and patterns locally.",
                 )
             }
         } else {
-            // 1. Unified Period Selector + "When You're Busiest" Hero Card
+            // 1. Calling Activity Calendar FIRST at the beginning
+            if (calendarSnapshot != null) {
+                item(key = "insights_calendar_header") {
+                    CallySectionHeader(
+                        title = "Calling Activity Calendar",
+                        subtitle = "Local-time daily volume & missed-call history",
+                    )
+                }
+
+                item(key = "insights_calendar") {
+                    CallingCalendarSection(
+                        snapshot = calendarSnapshot,
+                        onSelectMode = onSelectCalendarMode,
+                        onNavigatePrevious = onNavigateCalendarPrevious,
+                        onNavigateNext = onNavigateCalendarNext,
+                    )
+                }
+            }
+
+            // 2. GitHub-Style Activity Heatmap + Weekly 24h AM/PM Rhythm (with full filters across all calls)
+            item(key = "insights_heatmap_header") {
+                CallySectionHeader(
+                    title = "Activity Heatmap",
+                    subtitle = "All-time GitHub grid or weekly 24h AM/PM rhythm",
+                )
+            }
+
+            item(key = "insights_github_heatmap") {
+                ActivityHeatmapCard(
+                    records = uiState.archivedRecords,
+                    selectedPeriod = uiState.selectedPeriod,
+                )
+            }
+
+            // 3. Timeframe Selector driving Personal Facts + Calling Patterns + Longest Calls
+            item(key = "insights_period_header") {
+                CallySectionHeader(
+                    title = "Facts About You",
+                    subtitle = "Personal calling highlights for ${analytics.period.label}",
+                )
+            }
+
             item(key = "insights_period_selector") {
                 Row(
                     modifier = Modifier
@@ -159,26 +207,15 @@ fun InsightsScreen(
                 }
             }
 
-            item(key = "insights_peaks_hero") {
-                CallingPeaksHeroCard(
+            item(key = "insights_facts_card") {
+                PersonalFactsHeroCard(
                     analytics = analytics,
                     isLight = isLight,
+                    onOpenContact = onOpenContact,
                 )
             }
 
-            // 2. Call Habits (Connect Rate, Initiation Balance, Length Mix, Weekday vs Weekend)
-            item(key = "insights_habits_header") {
-                CallySectionHeader(
-                    title = "Call Habits",
-                    subtitle = "Connection rate, initiation & conversation length",
-                )
-            }
-
-            item(key = "insights_habits") {
-                CallHabitsCard(analytics = analytics)
-            }
-
-            // 3. Calling Patterns (By Time AM/PM · By Month · Outcomes)
+            // 4. Calling Patterns (By Time AM/PM · By Month · Outcomes)
             item(key = "insights_patterns_header") {
                 CallySectionHeader(
                     title = "Calling Patterns",
@@ -188,7 +225,6 @@ fun InsightsScreen(
 
             item(key = "insights_patterns_card") {
                 CallScopeCard {
-                    // Clean Forest-Emerald dimension capsule (By Time | By Month | Outcomes)
                     Surface(
                         shape = RoundedCornerShape(22.dp),
                         color = semantic.heroContainer,
@@ -317,43 +353,7 @@ fun InsightsScreen(
                 }
             }
 
-            // 4. Weekly 7×24 Rhythm Heatmap (AM/PM axis + interactive AM/PM slot readout)
-            item(key = "insights_heatmap_header") {
-                CallySectionHeader(
-                    title = "Weekly Rhythm (7×24)",
-                    subtitle = "Tap any block to inspect day & AM/PM hour activity",
-                )
-            }
-
-            item(key = "insights_heatmap") {
-                CallScopeCard {
-                    WeekdayHourHeatmap(
-                        heatmapCounts = analytics.heatmapCounts,
-                        maxCount = analytics.maxHeatmapCount,
-                    )
-                }
-            }
-
-            // 5. Calendar-Based Activity Summary (Week / Month / Qtr)
-            if (calendarSnapshot != null) {
-                item(key = "insights_calendar_header") {
-                    CallySectionHeader(
-                        title = "Calling Activity Calendar",
-                        subtitle = "Local-time daily volume & missed-call history",
-                    )
-                }
-
-                item(key = "insights_calendar") {
-                    CallingCalendarSection(
-                        snapshot = calendarSnapshot,
-                        onSelectMode = onSelectCalendarMode,
-                        onNavigatePrevious = onNavigateCalendarPrevious,
-                        onNavigateNext = onNavigateCalendarNext,
-                    )
-                }
-            }
-
-            // 6. Longest Single Conversations (distinct from Frequent Contacts)
+            // 5. Longest Conversations
             if (analytics.longestCalls.isNotEmpty()) {
                 item(key = "insights_longest_calls") {
                     LongestConversationsCard(
@@ -367,27 +367,27 @@ fun InsightsScreen(
 }
 
 @Composable
-private fun CallingPeaksHeroCard(
+internal fun PersonalFactsHeroCard(
     analytics: CallAnalyticsSnapshot,
     isLight: Boolean,
+    onOpenContact: ((String) -> Unit)?,
 ) {
     val semantic = LocalSemanticCallColors.current
     val peakHour = remember(analytics.hourActivity) {
         analytics.hourActivity
             .filter { it.callCount > 0 }
             .maxWithOrNull(
-                compareBy<com.callscope.app.domain.analytics.HourBucket> { it.totalDurationSeconds }
-                    .thenBy { it.callCount },
+                compareBy<HourBucket> { it.totalDurationSeconds }.thenBy { it.callCount },
             )
     }
     val peakWeekday = remember(analytics.weekdayActivity) {
         analytics.weekdayActivity
             .filter { it.callCount > 0 }
             .maxWithOrNull(
-                compareBy<com.callscope.app.domain.analytics.WeekdayBucket> { it.totalDurationSeconds }
-                    .thenBy { it.callCount },
+                compareBy<WeekdayBucket> { it.totalDurationSeconds }.thenBy { it.callCount },
             )
     }
+    val longest = analytics.longestCalls.firstOrNull()
 
     val heroBrush = Brush.linearGradient(
         colors = listOf(
@@ -395,6 +395,94 @@ private fun CallingPeaksHeroCard(
             semantic.heroGradientEnd,
         ),
     )
+
+    val highlightStyle = SpanStyle(
+        fontWeight = FontWeight.Bold,
+        color = semantic.accentLime,
+    )
+    val crispWhiteBold = SpanStyle(
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+    )
+
+    val facts = remember(analytics, peakHour, peakWeekday, longest) {
+        buildList {
+            if (peakHour != null && peakWeekday != null) {
+                val dayName = peakWeekday.dayOfWeek.name.lowercase(Locale.US)
+                    .replaceFirstChar { it.titlecase(Locale.US) }
+                val windowText = DurationFormatter.formatHourWindowAmPm(peakHour.hour)
+                val durText = DurationFormatter.formatSpacedHoursMinutes(peakWeekday.totalDurationSeconds)
+                add(
+                    FactItem(
+                        dotColor = semantic.accentLime,
+                        text = buildAnnotatedString {
+                            append("You're most active on ")
+                            withStyle(highlightStyle) { append("${dayName}s") }
+                            append(" around ")
+                            withStyle(highlightStyle) { append(windowText) }
+                            append(" — ")
+                            withStyle(crispWhiteBold) { append("${peakWeekday.callCount} calls") }
+                            append(" (")
+                            append(durText)
+                            append(" on that weekday).")
+                        },
+                    ),
+                )
+            }
+
+            if (analytics.activeMonth != null && analytics.busiestDay != null) {
+                val monthText = PeakMonthFormatter.format(analytics.activeMonth)
+                val dayText = PeakDateFormatter.format(analytics.busiestDay)
+                val monthDur = DurationFormatter.formatSpacedHoursMinutes(analytics.activeMonthDurationSeconds)
+                add(
+                    FactItem(
+                        dotColor = semantic.outgoing,
+                        text = buildAnnotatedString {
+                            append("Your busiest month was ")
+                            withStyle(crispWhiteBold) { append(monthText) }
+                            append(" with ")
+                            withStyle(highlightStyle) { append("${analytics.activeMonthCalls} calls ($monthDur)") }
+                            append(", peaking on ")
+                            withStyle(crispWhiteBold) { append(dayText) }
+                            append(" (${analytics.busiestDayCalls} calls).")
+                        },
+                    ),
+                )
+            }
+
+            if (longest != null) {
+                val longestDur = DurationFormatter.formatSeconds(longest.durationSeconds)
+                add(
+                    FactItem(
+                        dotColor = Color(0xFF7AD2A9),
+                        contactKey = longest.contactKey,
+                        text = buildAnnotatedString {
+                            append("Your longest conversation lasted ")
+                            withStyle(highlightStyle) { append(longestDur) }
+                            append(" with ")
+                            withStyle(crispWhiteBold) { append(longest.displayName) }
+                            append(".")
+                        },
+                    ),
+                )
+            }
+
+            val delta = analytics.comparison?.durationDeltaPercent
+            if (delta != null && analytics.period.days != null) {
+                val direction = if (delta >= 0) "up ${delta}%" else "down ${abs(delta)}%"
+                add(
+                    FactItem(
+                        dotColor = semantic.missed,
+                        text = buildAnnotatedString {
+                            append("Your talk time is ")
+                            withStyle(highlightStyle) { append(direction) }
+                            append(" compared to the previous ${analytics.period.days} days.")
+                        },
+                    ),
+                )
+            }
+        }
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -431,309 +519,73 @@ private fun CallingPeaksHeroCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Your Calling Story • ${analytics.period.label}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = semantic.heroOnContainer,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White.copy(alpha = 0.14f),
+                    ) {
                         Text(
-                            text = "When You're Busiest • ${analytics.period.label}",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = semantic.heroOnContainer,
-                        )
-                        Text(
-                            text = "Ranked by talk time with call totals",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = semantic.heroOnContainer.copy(alpha = 0.76f),
+                            text = "${analytics.breakdown.totalCalls} calls",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         )
                     }
-                    analytics.comparison?.durationDeltaPercent?.let { delta ->
-                        val sign = if (delta >= 0) "+" else ""
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = semantic.accentLime,
+                }
+
+                facts.forEach { fact ->
+                    val clickableModifier = if (fact.contactKey != null && onOpenContact != null) {
+                        Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onOpenContact(fact.contactKey) }
+                    } else {
+                        Modifier
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(clickableModifier),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.White.copy(alpha = 0.10f),
+                        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.14f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.Top,
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 6.dp)
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(fact.dotColor),
+                            )
                             Text(
-                                text = "$sign$delta%",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = semantic.onAccentLime,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                text = fact.text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White.copy(alpha = 0.90f),
                             )
                         }
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PeakTile(
-                        label = "Busiest Time",
-                        value = peakHour?.let { DurationFormatter.formatHourWindowAmPm(it.hour) } ?: "—",
-                        detail = peakHour?.let {
-                            "${DurationFormatter.formatSpacedHoursMinutes(it.totalDurationSeconds)} • ${it.callCount} calls"
-                        } ?: "No activity",
-                        dotColor = semantic.accentLime,
-                        modifier = Modifier.weight(1f),
-                    )
-                    PeakTile(
-                        label = "Busiest Day",
-                        value = peakWeekday?.dayOfWeek?.name?.lowercase(Locale.US)
-                            ?.replaceFirstChar { it.titlecase(Locale.US) } ?: "—",
-                        detail = peakWeekday?.let {
-                            "${DurationFormatter.formatSpacedHoursMinutes(it.totalDurationSeconds)} • ${it.callCount} calls"
-                        } ?: "No activity",
-                        dotColor = semantic.incoming,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PeakTile(
-                        label = "Peak Date",
-                        value = analytics.busiestDay?.let { PeakDateFormatter.format(it) } ?: "—",
-                        detail = if (analytics.busiestDayCalls > 0) {
-                            "${DurationFormatter.formatSpacedHoursMinutes(analytics.busiestDayDurationSeconds)} • ${analytics.busiestDayCalls} calls"
-                        } else {
-                            "No activity"
-                        },
-                        dotColor = semantic.outgoing,
-                        modifier = Modifier.weight(1f),
-                    )
-                    PeakTile(
-                        label = "Busiest Month",
-                        value = analytics.activeMonth?.let { PeakMonthFormatter.format(it) } ?: "—",
-                        detail = if (analytics.activeMonthCalls > 0) {
-                            "${DurationFormatter.formatSpacedHoursMinutes(analytics.activeMonthDurationSeconds)} • ${analytics.activeMonthCalls} calls"
-                        } else {
-                            "No activity"
-                        },
-                        dotColor = semantic.missed,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
             }
         }
     }
 }
 
-@Composable
-private fun PeakTile(
-    label: String,
-    value: String,
-    detail: String,
-    dotColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = Color.White.copy(alpha = 0.11f),
-        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.15f)),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(6.dp)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(dotColor),
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f),
-                    maxLines = 1,
-                )
-            }
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.76f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CallHabitsCard(analytics: CallAnalyticsSnapshot) {
-    val habits = analytics.behaviorInsights
-    val semantic = LocalSemanticCallColors.current
-    val totalCompleted = (habits.quickCallsCount + habits.normalCallsCount + habits.longCallsCount)
-        .coerceAtLeast(1)
-
-    CallScopeCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
-        ) {
-            HabitStatBlock(
-                label = "Connect Rate",
-                value = "${habits.completedRatePercent}%",
-                caption = "${analytics.breakdown.completedCalls} of ${analytics.breakdown.totalCalls}",
-                accentColor = semantic.incoming,
-                modifier = Modifier.weight(1f),
-            )
-            HabitStatBlock(
-                label = "You Initiate",
-                value = "${habits.outgoingInitiationPercent}%",
-                caption = "outgoing share",
-                accentColor = semantic.outgoing,
-                modifier = Modifier.weight(1f),
-            )
-            HabitStatBlock(
-                label = "Deep Talks",
-                value = "${habits.longCallsCount}",
-                caption = "${habits.longCallsDurationSharePercent}% of time",
-                accentColor = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        if (analytics.breakdown.completedCalls > 0) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f))
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Call Length Mix",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "Mon–Fri ${DurationFormatter.formatSpacedHoursMinutes(habits.weekdayDurationSeconds)} • " +
-                            "Wknd ${DurationFormatter.formatSpacedHoursMinutes(habits.weekendDurationSeconds)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                // Visual 3-bucket proportional length bar: Quick (<2m) | Normal (2-15m) | Long (15m+)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    val quickWeight = (habits.quickCallsCount.toFloat() / totalCompleted.toFloat())
-                    val normalWeight = (habits.normalCallsCount.toFloat() / totalCompleted.toFloat())
-                    val longWeight = (habits.longCallsCount.toFloat() / totalCompleted.toFloat())
-                    if (quickWeight > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .weight(quickWeight)
-                                .height(10.dp)
-                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
-                        )
-                    }
-                    if (normalWeight > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .weight(normalWeight)
-                                .height(10.dp)
-                                .background(semantic.incoming),
-                        )
-                    }
-                    if (longWeight > 0f) {
-                        Box(
-                            modifier = Modifier
-                                .weight(longWeight)
-                                .height(10.dp)
-                                .background(semantic.accentLime),
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Quick <2m: ${habits.quickCallsCount}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "Normal 2–15m: ${habits.normalCallsCount}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "Deep 15m+: ${habits.longCallsCount}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HabitStatBlock(
-    label: String,
-    value: String,
-    caption: String,
-    accentColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier,
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = accentColor,
-                maxLines = 1,
-            )
-            Text(
-                text = caption,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
+private data class FactItem(
+    val dotColor: Color,
+    val text: AnnotatedString,
+    val contactKey: String? = null,
+)
 
 @Composable
 private fun LongestConversationsCard(
