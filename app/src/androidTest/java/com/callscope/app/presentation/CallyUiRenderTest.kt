@@ -155,7 +155,7 @@ class CallyUiRenderTest {
                 outFile = File(outDir, "cally_first_launch_splash.png"),
             ) {
                 CallScopeTheme(themeMode = ThemeMode.LIGHT) {
-                    com.callscope.app.presentation.components.CallyLaunchSplash()
+                    com.callscope.app.presentation.components.CallyLaunchSplash(settledForPreview = true)
                 }
             }
 

@@ -15,6 +15,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -114,7 +115,7 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(Unit) {
                 if (!splashDismissed) {
-                    delay(480L)
+                    delay(1150L)
                     splashDismissed = true
                 }
                 if (!PermissionDiagnostics.hasCompletedFirstLaunchPrompt(context)) {
@@ -209,7 +210,7 @@ class MainActivity : ComponentActivity() {
                     AnimatedVisibility(
                         visible = !splashDismissed,
                         enter = fadeIn(tween(120)),
-                        exit = fadeOut(tween(260)),
+                        exit = fadeOut(tween(280)) + scaleOut(targetScale = 1.04f, animationSpec = tween(280)),
                     ) {
                         CallyLaunchSplash()
                     }

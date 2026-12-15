@@ -1,5 +1,10 @@
 package com.callscope.app.presentation.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,21 +30,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.core.util.PhoneNumberMasker
@@ -290,34 +302,159 @@ fun CallDirectionGlyph(
 @Composable
 fun CallyLaunchSplash(
     modifier: Modifier = Modifier,
+    settledForPreview: Boolean = false,
 ) {
-    Surface(
-        modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                CallyLauncherPreviewBadge(size = 76.dp)
-                Text(
-                    text = "CALLY",
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.4.sp,
+    val semantic = LocalSemanticCallColors.current
+    val badgeScale = remember(settledForPreview) { Animatable(if (settledForPreview) 1f else 0.78f) }
+    val pulseProgress = remember(settledForPreview) { Animatable(if (settledForPreview) 1f else 0f) }
+    val arcProgress = remember(settledForPreview) { Animatable(if (settledForPreview) 1f else 0f) }
+    val bar1Scale = remember(settledForPreview) { Animatable(if (settledForPreview) 1f else 0f) }
+    val bar2Scale = remember(settledForPreview) { Animatable(if (settledForPreview) 1f else 0f) }
+    val bar3Scale = remember(settledForPreview) { Animatable(if (settledForPreview) 1f else 0f) }
+    val wordmarkAlpha = remember(settledForPreview) { Animatable(if (settledForPreview) 1f else 0f) }
+    val wordmarkOffsetY = remember(settledForPreview) { Animatable(if (settledForPreview) 0f else 18f) }
+    val taglineAlpha = remember(settledForPreview) { Animatable(if (settledForPreview) 1f else 0f) }
+
+    LaunchedEffect(settledForPreview) {
+        if (settledForPreview) return@LaunchedEffect
+        coroutineScope {
+            launch {
+                badgeScale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
                     ),
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = "Your calls. Your patterns. Your insights.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            launch {
+                pulseProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+                )
+            }
+            launch {
+                delay(70L)
+                arcProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing),
+                )
+            }
+            launch {
+                delay(150L)
+                bar1Scale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            }
+            launch {
+                delay(240L)
+                bar2Scale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            }
+            launch {
+                delay(330L)
+                bar3Scale.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            }
+            launch {
+                delay(260L)
+                wordmarkAlpha.animateTo(1f, animationSpec = tween(durationMillis = 320))
+            }
+            launch {
+                delay(260L)
+                wordmarkOffsetY.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+                )
+            }
+            launch {
+                delay(400L)
+                taglineAlpha.animateTo(1f, animationSpec = tween(durationMillis = 320))
+            }
+        }
+    }
+
+    val splashBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.0f to semantic.mintBackdropTop,
+            0.48f to MaterialTheme.colorScheme.background,
+            1.0f to MaterialTheme.colorScheme.background,
+        ),
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(splashBrush),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier.size(136.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val pulse = pulseProgress.value
+                if (!settledForPreview && pulse < 0.99f) {
+                    val ringAlpha = ((1f - pulse) * 0.42f).coerceIn(0f, 1f)
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val radius = size.minDimension * (0.30f + 0.19f * pulse)
+                        drawCircle(
+                            color = semantic.accentLime.copy(alpha = ringAlpha),
+                            radius = radius,
+                            style = Stroke(width = 2.5.dp.toPx()),
+                        )
+                    }
+                }
+                CallyLauncherPreviewBadge(
+                    size = 82.dp,
+                    arcSweepFraction = arcProgress.value,
+                    bar1Scale = bar1Scale.value,
+                    bar2Scale = bar2Scale.value,
+                    bar3Scale = bar3Scale.value,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = badgeScale.value
+                        scaleY = badgeScale.value
+                    },
+                )
+            }
+
+            Text(
+                text = "CALLY",
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.6.sp,
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.graphicsLayer {
+                    alpha = wordmarkAlpha.value
+                    translationY = wordmarkOffsetY.value
+                },
+            )
+            Text(
+                text = "Your calls. Your patterns. Your insights.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.graphicsLayer {
+                    alpha = taglineAlpha.value
+                },
+            )
         }
     }
 }

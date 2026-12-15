@@ -39,11 +39,15 @@ fun CallyEmblem(
     modifier: Modifier = Modifier,
     size: Dp = 28.dp,
     onDarkBadge: Boolean = false,
+    arcSweepFraction: Float = 1f,
+    bar1Scale: Float = 1f,
+    bar2Scale: Float = 1f,
+    bar3Scale: Float = 1f,
 ) {
     val semantic = LocalSemanticCallColors.current
     val arcColor = if (onDarkBadge) Color(0xFFF8FAF9) else MaterialTheme.colorScheme.primary
     val midBarColor = if (onDarkBadge) Color(0xFF74C8A1) else semantic.incoming
-    val peakBarColor = if (onDarkBadge) semantic.accentLime else semantic.accentLime
+    val peakBarColor = semantic.accentLime
 
     Canvas(
         modifier = modifier
@@ -56,52 +60,65 @@ fun CallyEmblem(
         val arcDiameter = w * 0.72f
         val arcTopLeft = Offset(x = w * 0.09f, y = (h - arcDiameter) / 2f)
 
-        drawArc(
-            color = arcColor,
-            startAngle = 45f,
-            sweepAngle = 270f,
-            useCenter = false,
-            topLeft = arcTopLeft,
-            size = Size(arcDiameter, arcDiameter),
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-        )
+        val sweep = (270f * arcSweepFraction.coerceIn(0f, 1f))
+        if (sweep > 0.5f) {
+            drawArc(
+                color = arcColor,
+                startAngle = 45f,
+                sweepAngle = sweep,
+                useCenter = false,
+                topLeft = arcTopLeft,
+                size = Size(arcDiameter, arcDiameter),
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+            )
+        }
 
         val barWidth = w * 0.105f
         val radius = CornerRadius(barWidth / 2f, barWidth / 2f)
         val baselineBottom = h * 0.655f
 
-        val bar1H = h * 0.145f
-        val bar2H = h * 0.255f
-        val bar3H = h * 0.365f
+        val bar1H = h * 0.145f * bar1Scale.coerceIn(0f, 1.15f)
+        val bar2H = h * 0.255f * bar2Scale.coerceIn(0f, 1.15f)
+        val bar3H = h * 0.365f * bar3Scale.coerceIn(0f, 1.15f)
 
-        drawRoundRect(
-            color = midBarColor,
-            topLeft = Offset(w * 0.38f, baselineBottom - bar1H),
-            size = Size(barWidth, bar1H),
-            cornerRadius = radius,
-        )
-        drawRoundRect(
-            color = midBarColor,
-            topLeft = Offset(w * 0.56f, baselineBottom - bar2H),
-            size = Size(barWidth, bar2H),
-            cornerRadius = radius,
-        )
-        drawRoundRect(
-            color = peakBarColor,
-            topLeft = Offset(w * 0.74f, baselineBottom - bar3H),
-            size = Size(barWidth, bar3H),
-            cornerRadius = radius,
-        )
+        if (bar1H > 0.5f) {
+            drawRoundRect(
+                color = midBarColor,
+                topLeft = Offset(w * 0.38f, baselineBottom - bar1H),
+                size = Size(barWidth, bar1H),
+                cornerRadius = radius,
+            )
+        }
+        if (bar2H > 0.5f) {
+            drawRoundRect(
+                color = midBarColor,
+                topLeft = Offset(w * 0.56f, baselineBottom - bar2H),
+                size = Size(barWidth, bar2H),
+                cornerRadius = radius,
+            )
+        }
+        if (bar3H > 0.5f) {
+            drawRoundRect(
+                color = peakBarColor,
+                topLeft = Offset(w * 0.74f, baselineBottom - bar3H),
+                size = Size(barWidth, bar3H),
+                cornerRadius = radius,
+            )
+        }
     }
 }
 
 /**
- * Squircle app-badge treatment matching the launcher background (#075E63 / #081B32) for headers and About cards.
+ * Squircle app-badge treatment matching the launcher background (#0B3B2B / #061912) for headers and About cards.
  */
 @Composable
 fun CallyLauncherPreviewBadge(
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
+    arcSweepFraction: Float = 1f,
+    bar1Scale: Float = 1f,
+    bar2Scale: Float = 1f,
+    bar3Scale: Float = 1f,
 ) {
     Box(
         modifier = modifier
@@ -126,6 +143,10 @@ fun CallyLauncherPreviewBadge(
         CallyEmblem(
             size = size * 0.64f,
             onDarkBadge = true,
+            arcSweepFraction = arcSweepFraction,
+            bar1Scale = bar1Scale,
+            bar2Scale = bar2Scale,
+            bar3Scale = bar3Scale,
             modifier = Modifier.padding(1.dp),
         )
     }
