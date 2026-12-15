@@ -112,6 +112,16 @@ class ContributionHeatmapEngineTest {
         )
         assertEquals(1, year2024Only.totalCalls)
         assertEquals(400L, year2024Only.totalDurationSeconds)
+
+        val last3Months = ContributionHeatmapEngine.computeContributionGrid(
+            records = records,
+            rangeFilter = HeatmapRangeFilter.Last3Months,
+            typeFilter = HeatmapTypeFilter.ALL,
+            nowEpochMs = now,
+            zoneId = utc,
+        )
+        assertEquals(2, last3Months.totalCalls)
+        assertEquals(500L, last3Months.totalDurationSeconds)
     }
 
     @Test

@@ -63,9 +63,10 @@ class CallingCalendarEngineTest {
             zoneId = ZoneOffset.UTC,
         )
 
-        assertEquals("Daily calls • Dec", dec.periodTitle)
+        assertEquals("December 2026", dec.periodTitle)
         assertEquals("Nov", dec.previousLabel)
         assertEquals("Jan '27", dec.nextLabel)
+        assertTrue(dec.canNavigatePrevious)
         assertFalse(dec.canNavigateNext)
         assertEquals(2, dec.incomingTotal)
         assertEquals(2, dec.outgoingTotal)
@@ -104,6 +105,8 @@ class CallingCalendarEngineTest {
             zoneId = ZoneOffset.UTC,
         )
         assertTrue(nov.canNavigateNext)
+        assertFalse(nov.canNavigatePrevious)
+        assertEquals("November 2026", nov.periodTitle)
         assertEquals(1, nov.incomingTotal)
         assertEquals(1, nov.totalCalls)
     }
@@ -130,6 +133,10 @@ class CallingCalendarEngineTest {
         assertEquals(1, week.totalCalls)
         assertEquals(1, week.months.single().days.first().incomingCount)
 
+        assertEquals("Dec 14–20", week.periodTitle)
+        assertEquals("Dec 7–13", week.previousLabel)
+        assertTrue(week.canNavigatePrevious)
+
         val quarter = CallingCalendarEngine.build(
             records = records,
             mode = CalendarPeriodMode.QUARTER,
@@ -138,7 +145,7 @@ class CallingCalendarEngineTest {
             zoneId = zonePlus3,
         )
         assertEquals(3, quarter.months.size)
-        assertEquals("Daily calls • Q4 '26", quarter.periodTitle)
+        assertEquals("Q4 2026", quarter.periodTitle)
         assertEquals(2, quarter.totalCalls)
     }
 }

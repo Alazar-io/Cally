@@ -12,7 +12,7 @@ import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 enum class HeatmapTypeFilter(val label: String) {
-    ALL("All"),
+    ALL("All Calls"),
     INCOMING("Incoming"),
     OUTGOING("Outgoing"),
     MISSED("Missed"),
@@ -21,8 +21,16 @@ enum class HeatmapTypeFilter(val label: String) {
 sealed interface HeatmapRangeFilter {
     val label: String
 
+    data object Last3Months : HeatmapRangeFilter {
+        override val label: String = "3M"
+    }
+
+    data object Last6Months : HeatmapRangeFilter {
+        override val label: String = "6M"
+    }
+
     data object Last12Months : HeatmapRangeFilter {
-        override val label: String = "Last 12M"
+        override val label: String = "1Y"
     }
 
     data class Year(val year: Int) : HeatmapRangeFilter {
@@ -30,7 +38,7 @@ sealed interface HeatmapRangeFilter {
     }
 
     data object AllTime : HeatmapRangeFilter {
-        override val label: String = "All Time"
+        override val label: String = "Full"
     }
 }
 
@@ -108,6 +116,16 @@ object ContributionHeatmapEngine {
         val filtered = filterRecordsByType(nonFutureRecords, typeFilter)
 
         val (rangeStart, rangeEnd) = when (rangeFilter) {
+            HeatmapRangeFilter.Last3Months -> {
+                val start = today.minusWeeks(13).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                start to today
+            }
+
+            HeatmapRangeFilter.Last6Months -> {
+                val start = today.minusWeeks(26).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                start to today
+            }
+
             HeatmapRangeFilter.Last12Months -> {
                 val end = today
                 val start = today.minusWeeks(52).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
@@ -127,9 +145,9 @@ object ContributionHeatmapEngine {
                     ?: nonFutureRecords.minOfOrNull {
                         Instant.ofEpochMilli(it.dateEpochMs).atZone(zoneId).toLocalDate()
                     }
-                    ?: today.minusWeeks(52)
+                    ?: today.minusWeeks(12)
                 val safeStart = if (ChronoUnit.WEEKS.between(earliest, today) < 12L) {
-                    today.minusWeeks(16).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    today.minusWeeks(12).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 } else {
                     earliest
                 }

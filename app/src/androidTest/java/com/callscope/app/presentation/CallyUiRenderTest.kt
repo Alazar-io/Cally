@@ -324,7 +324,7 @@ class CallyUiRenderTest {
                         ) {
                             CallySectionHeader(
                                 title = "Activity Heatmap",
-                                subtitle = "GitHub-style all-archive grid + filterable Weekly 24h mode",
+                                subtitle = "Daily archive grid & weekly 24h AM/PM rhythm",
                             )
                             com.callscope.app.presentation.components.ActivityHeatmapCard(
                                 records = sampleState.archivedRecords,

@@ -85,11 +85,9 @@ fun CallingCalendarSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
     ) {
-        // 1. Separated mode capsule (Week | Month | Qtr) and period stepper (< Prev | Next >)
+        // 1. Mode capsule (Week | Month | Qtr) + quick Today reset when viewing past periods
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -113,47 +111,70 @@ fun CallingCalendarSection(
                 }
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NavStepPill(
-                    label = "‹ ${snapshot.previousLabel}",
-                    enabled = true,
-                    onClick = onNavigatePrevious,
-                    contentDesc = "Previous period ${snapshot.previousLabel}",
-                )
-
-                NavStepPill(
-                    label = "${snapshot.nextLabel} ›",
-                    enabled = snapshot.canNavigateNext,
-                    onClick = onNavigateNext,
-                    contentDesc = "Next period ${snapshot.nextLabel}",
+            if (snapshot.periodOffset < 0) {
+                Surface(
+                    onClick = { onSelectMode(snapshot.mode) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = "Today",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            } else {
+                Text(
+                    text = DurationFormatter.formatSpacedHoursMinutes(snapshot.totalDurationSeconds),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
 
         // 2. Main calendar card
         CallScopeCard {
-            // Header: title + semantic Incoming / Outgoing / Missed totals
+            // Standard calendar header: <  December 2026 / Dec 14-20  >  + Incoming / Outgoing / Missed totals
             Column(verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = snapshot.periodTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    NavStepPill(
+                        label = "‹",
+                        enabled = snapshot.canNavigatePrevious,
+                        onClick = onNavigatePrevious,
+                        contentDesc = "Previous period ${snapshot.previousLabel}",
                     )
-                    Text(
-                        text = "${snapshot.totalCalls} calls",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = snapshot.periodTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${snapshot.totalCalls} calls • ${DurationFormatter.formatSpacedHoursMinutes(snapshot.totalDurationSeconds)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                    NavStepPill(
+                        label = "›",
+                        enabled = snapshot.canNavigateNext,
+                        onClick = onNavigateNext,
+                        contentDesc = "Next period ${snapshot.nextLabel}",
                     )
                 }
 
@@ -193,6 +214,7 @@ fun CallingCalendarSection(
                         monthGrid = monthGrid,
                         showMonthSubHeader = snapshot.months.size > 1,
                         compactTiles = snapshot.mode == CalendarPeriodMode.QUARTER,
+                        isWeekMode = snapshot.mode == CalendarPeriodMode.WEEK,
                         maxDailyCalls = snapshot.maxDailyCalls,
                         selectedDate = selectedDate,
                         isDark = isDark,
@@ -248,20 +270,24 @@ private fun NavStepPill(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.75f else 0.30f),
-        modifier = Modifier.semantics { contentDescription = contentDesc },
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.85f else 0.30f),
+        modifier = Modifier
+            .size(width = 36.dp, height = 34.dp)
+            .semantics { contentDescription = contentDesc },
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (enabled) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f)
-            },
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+                },
+            )
+        }
     }
 }
 
@@ -310,6 +336,7 @@ private fun MonthCalendarBlock(
     monthGrid: CalendarMonthGrid,
     showMonthSubHeader: Boolean,
     compactTiles: Boolean,
+    isWeekMode: Boolean,
     maxDailyCalls: Int,
     selectedDate: LocalDate,
     isDark: Boolean,
@@ -361,7 +388,11 @@ private fun MonthCalendarBlock(
         }
 
         val rows = cells.chunked(7)
-        val tileHeight = if (compactTiles) 44.dp else 50.dp
+        val tileHeight = when {
+            compactTiles -> 44.dp
+            isWeekMode -> 64.dp
+            else -> 50.dp
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             rows.forEach { weekRow ->
@@ -381,6 +412,7 @@ private fun MonthCalendarBlock(
                                 day = day,
                                 selected = day.date == selectedDate,
                                 maxDailyCalls = maxDailyCalls,
+                                isWeekMode = isWeekMode,
                                 isDark = isDark,
                                 modifier = Modifier
                                     .weight(1f)
@@ -400,6 +432,7 @@ private fun DailyActivityTile(
     day: CalendarDaySummary,
     selected: Boolean,
     maxDailyCalls: Int,
+    isWeekMode: Boolean,
     isDark: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -489,16 +522,32 @@ private fun DailyActivityTile(
             }
         }
 
-        // Bottom metric: active daily call count only (quiet & future days remain clean)
+        // Bottom metric: active daily call count (plus duration in Week mode for deeper daily detail)
         if (!day.isFuture && day.totalCalls > 0) {
-            Text(
-                text = "${day.totalCalls}",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = tileColors.countText,
-                maxLines = 1,
+            Column(
                 modifier = Modifier.align(Alignment.BottomStart),
-            )
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = "${day.totalCalls}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = tileColors.countText,
+                    maxLines = 1,
+                )
+                if (isWeekMode && day.totalDurationSeconds > 0L) {
+                    val compactDur = DurationFormatter.formatSpacedHoursMinutes(day.totalDurationSeconds)
+                        .replace(" ", "")
+                    Text(
+                        text = compactDur,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = androidx.compose.ui.unit.TextUnit(9.5f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        ),
+                        color = tileColors.dayText.copy(alpha = 0.84f),
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

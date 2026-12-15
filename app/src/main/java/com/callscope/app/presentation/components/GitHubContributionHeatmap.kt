@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
@@ -48,12 +50,10 @@ import com.callscope.app.domain.analytics.ContributionHeatmapSnapshot
 import com.callscope.app.domain.analytics.HeatmapRangeFilter
 import com.callscope.app.domain.analytics.HeatmapTypeFilter
 import com.callscope.app.domain.model.ArchivedCallRecord
-import com.callscope.app.presentation.theme.CallScopeSpacing
 import com.callscope.app.presentation.theme.LocalSemanticCallColors
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import java.time.DayOfWeek
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -62,7 +62,7 @@ private val ContributionDateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US)
 
 private enum class HeatmapViewMode(val label: String) {
-    GITHUB_GRID("GitHub Grid"),
+    DAILY_GRID("Daily Grid"),
     WEEKLY_24H("Weekly 24h"),
 }
 
@@ -77,21 +77,24 @@ fun ActivityHeatmapCard(
         ContributionHeatmapEngine.extractAvailableYears(records, zoneId)
     }
 
-    var viewMode by rememberSaveable { mutableStateOf(HeatmapViewMode.GITHUB_GRID) }
+    var viewMode by rememberSaveable { mutableStateOf(HeatmapViewMode.DAILY_GRID) }
     var selectedTypeFilter by rememberSaveable { mutableStateOf(HeatmapTypeFilter.ALL) }
-    // Encode range selection cleanly for saveable state: "LAST_12M", "ALL_TIME", or "YEAR_2026"
-    var rangeKey by rememberSaveable { mutableStateOf("LAST_12M") }
+    var typeMenuExpanded by remember { mutableStateOf(false) }
+    // Default to FULL archive so single-quarter/multi-month archives fill cleanly without empty padding
+    var rangeKey by rememberSaveable { mutableStateOf("FULL") }
     var weeklyPeriod by rememberSaveable { mutableStateOf(selectedPeriod) }
 
     val activeRangeFilter = remember(rangeKey) {
         when {
-            rangeKey == "ALL_TIME" -> HeatmapRangeFilter.AllTime
+            rangeKey == "3M" -> HeatmapRangeFilter.Last3Months
+            rangeKey == "6M" -> HeatmapRangeFilter.Last6Months
+            rangeKey == "1Y" -> HeatmapRangeFilter.Last12Months
             rangeKey.startsWith("YEAR_") -> {
                 val yr = rangeKey.removePrefix("YEAR_").toIntOrNull()
-                if (yr != null) HeatmapRangeFilter.Year(yr) else HeatmapRangeFilter.Last12Months
+                if (yr != null) HeatmapRangeFilter.Year(yr) else HeatmapRangeFilter.AllTime
             }
 
-            else -> HeatmapRangeFilter.Last12Months
+            else -> HeatmapRangeFilter.AllTime
         }
     }
 
@@ -117,7 +120,7 @@ fun ActivityHeatmapCard(
     val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
     CallScopeCard(modifier = modifier) {
-        // Header + Mode Capsule (GitHub Grid | Weekly 24h)
+        // Header + Mode Capsule (Daily Grid | Weekly 24h)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -128,17 +131,17 @@ fun ActivityHeatmapCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = if (viewMode == HeatmapViewMode.GITHUB_GRID) {
+                    text = if (viewMode == HeatmapViewMode.DAILY_GRID) {
                         "${contributionSnapshot.totalCalls} calls • ${DurationFormatter.formatSpacedHoursMinutes(contributionSnapshot.totalDurationSeconds)}"
                     } else {
                         val totalWeekly = weeklyMatrix.first.values.sum()
-                        "$totalWeekly calls across ${weeklyPeriod.label}"
+                        "$totalWeekly calls • ${weeklyPeriod.label}"
                     },
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = if (viewMode == HeatmapViewMode.GITHUB_GRID) {
+                    text = if (viewMode == HeatmapViewMode.DAILY_GRID) {
                         "${contributionSnapshot.activeDays} active days • ${contributionSnapshot.rangeFilter.label}"
                     } else {
                         "Weekly Day × AM/PM Hour rhythm"
@@ -173,60 +176,105 @@ fun ActivityHeatmapCard(
             }
         }
 
-        // Combined Range & Call-Type Filter Strip
+        // Standard 2-part filter bar: Call-Type dropdown on left, clean Range selector on right
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (viewMode == HeatmapViewMode.GITHUB_GRID) {
-                val rangeOptions = buildList {
-                    add("LAST_12M" to "Last 12M")
-                    availableYears.forEach { year ->
-                        add("YEAR_$year" to year.toString())
+            Box {
+                val typeFiltered = selectedTypeFilter != HeatmapTypeFilter.ALL
+                Surface(
+                    onClick = { typeMenuExpanded = true },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (typeFiltered) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                    },
+                    border = if (!typeFiltered && isLight) {
+                        BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    } else {
+                        null
+                    },
+                ) {
+                    Text(
+                        text = "${selectedTypeFilter.label} ▾",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (typeFiltered) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = typeMenuExpanded,
+                    onDismissRequest = { typeMenuExpanded = false },
+                ) {
+                    HeatmapTypeFilter.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (option == selectedTypeFilter) "✓  ${option.label}" else option.label,
+                                    fontWeight = if (option == selectedTypeFilter) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            },
+                            onClick = {
+                                selectedTypeFilter = option
+                                typeMenuExpanded = false
+                            },
+                        )
                     }
-                    add("ALL_TIME" to "All Time")
-                }
-                rangeOptions.forEach { (key, label) ->
-                    HeatmapFilterChip(
-                        label = label,
-                        selected = rangeKey == key,
-                        isLight = isLight,
-                        onClick = { rangeKey = key },
-                    )
-                }
-            } else {
-                AnalyticsPeriod.entries.forEach { period ->
-                    HeatmapFilterChip(
-                        label = period.label,
-                        selected = weeklyPeriod == period,
-                        isLight = isLight,
-                        onClick = { weeklyPeriod = period },
-                    )
                 }
             }
 
-            Box(
+            Row(
                 modifier = Modifier
-                    .width(1.dp)
-                    .height(18.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            )
-
-            HeatmapTypeFilter.entries.forEach { typeFilter ->
-                HeatmapFilterChip(
-                    label = typeFilter.label,
-                    selected = selectedTypeFilter == typeFilter,
-                    isLight = isLight,
-                    onClick = { selectedTypeFilter = typeFilter },
-                )
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (viewMode == HeatmapViewMode.DAILY_GRID) {
+                    val rangeOptions = buildList {
+                        add("3M" to "3M")
+                        add("6M" to "6M")
+                        add("1Y" to "1Y")
+                        if (availableYears.size > 1) {
+                            availableYears.forEach { year ->
+                                add("YEAR_$year" to year.toString())
+                            }
+                        }
+                        add("FULL" to "Full")
+                    }
+                    rangeOptions.forEach { (key, label) ->
+                        HeatmapFilterChip(
+                            label = label,
+                            selected = rangeKey == key,
+                            isLight = isLight,
+                            onClick = { rangeKey = key },
+                        )
+                    }
+                } else {
+                    AnalyticsPeriod.entries.forEach { period ->
+                        val chipLabel = if (period == AnalyticsPeriod.ALL_TIME) "Max" else period.label
+                        HeatmapFilterChip(
+                            label = chipLabel,
+                            selected = weeklyPeriod == period,
+                            isLight = isLight,
+                            onClick = { weeklyPeriod = period },
+                        )
+                    }
+                }
             }
         }
 
-        if (viewMode == HeatmapViewMode.GITHUB_GRID) {
-            GitHubContributionGrid(snapshot = contributionSnapshot)
+        if (viewMode == HeatmapViewMode.DAILY_GRID) {
+            DailyArchiveContributionGrid(snapshot = contributionSnapshot)
         } else {
             WeekdayHourHeatmap(
                 heatmapCounts = weeklyMatrix.first,
@@ -274,7 +322,7 @@ private fun HeatmapFilterChip(
 }
 
 @Composable
-private fun GitHubContributionGrid(snapshot: ContributionHeatmapSnapshot) {
+private fun DailyArchiveContributionGrid(snapshot: ContributionHeatmapSnapshot) {
     val semantic = LocalSemanticCallColors.current
     val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
@@ -311,7 +359,7 @@ private fun GitHubContributionGrid(snapshot: ContributionHeatmapSnapshot) {
         modifier = Modifier
             .fillMaxWidth()
             .semantics {
-                contentDescription = "GitHub-style call activity grid showing ${snapshot.totalCalls} calls across ${snapshot.activeDays} days"
+                contentDescription = "Daily activity heatmap showing ${snapshot.totalCalls} calls across ${snapshot.activeDays} days"
             },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -365,7 +413,6 @@ private fun GitHubContributionGrid(snapshot: ContributionHeatmapSnapshot) {
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
             ) {
-                // Pinned Mon / Wed / Fri row labels on the left (matching GitHub's layout)
                 Column(
                     modifier = Modifier.width(30.dp),
                     verticalArrangement = Arrangement.spacedBy(cellGap),
@@ -393,7 +440,6 @@ private fun GitHubContributionGrid(snapshot: ContributionHeatmapSnapshot) {
                     }
                 }
 
-                // Horizontally scrollable month headers + contribution columns
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -458,7 +504,6 @@ private fun GitHubContributionGrid(snapshot: ContributionHeatmapSnapshot) {
                 }
             }
 
-            // Footer matching GitHub's bottom bar: streak info on left, Less -> More legend on right
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

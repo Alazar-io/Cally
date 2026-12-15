@@ -51,6 +51,7 @@ data class CallingCalendarSnapshot(
     val periodTitle: String,
     val previousLabel: String,
     val nextLabel: String,
+    val canNavigatePrevious: Boolean = true,
     val canNavigateNext: Boolean,
     val incomingTotal: Int,
     val outgoingTotal: Int,
@@ -88,16 +89,18 @@ object CallingCalendarEngine {
         val recordsByDate: Map<LocalDate, List<ArchivedCallRecord>> = records.groupBy { record ->
             Instant.ofEpochMilli(record.dateEpochMs).atZone(zoneId).toLocalDate()
         }
+        val earliestRecordDate = recordsByDate.keys.minOrNull()
 
         return when (mode) {
-            CalendarPeriodMode.WEEK -> buildWeekSnapshot(recordsByDate, today, safeOffset)
-            CalendarPeriodMode.MONTH -> buildMonthSnapshot(recordsByDate, today, safeOffset)
-            CalendarPeriodMode.QUARTER -> buildQuarterSnapshot(recordsByDate, today, safeOffset)
+            CalendarPeriodMode.WEEK -> buildWeekSnapshot(recordsByDate, earliestRecordDate, today, safeOffset)
+            CalendarPeriodMode.MONTH -> buildMonthSnapshot(recordsByDate, earliestRecordDate, today, safeOffset)
+            CalendarPeriodMode.QUARTER -> buildQuarterSnapshot(recordsByDate, earliestRecordDate, today, safeOffset)
         }
     }
 
     private fun buildWeekSnapshot(
         recordsByDate: Map<LocalDate, List<ArchivedCallRecord>>,
+        earliestRecordDate: LocalDate?,
         today: LocalDate,
         offset: Int,
     ): CallingCalendarSnapshot {
@@ -105,7 +108,9 @@ object CallingCalendarEngine {
         val targetMonday = currentWeekMonday.plusWeeks(offset.toLong())
         val targetSunday = targetMonday.plusDays(6L)
         val prevMonday = targetMonday.minusWeeks(1L)
+        val prevSunday = prevMonday.plusDays(6L)
         val nextMonday = targetMonday.plusWeeks(1L)
+        val nextSunday = nextMonday.plusDays(6L)
 
         val days = (0L..6L).map { idx ->
             buildDaySummary(targetMonday.plusDays(idx), today, recordsByDate)
@@ -123,12 +128,14 @@ object CallingCalendarEngine {
         )
 
         val allDays = monthGrid.days
+        val canGoPrev = earliestRecordDate?.isBefore(targetMonday) ?: false
         return CallingCalendarSnapshot(
             mode = CalendarPeriodMode.WEEK,
             periodOffset = offset,
-            periodTitle = "Daily calls • ${formatWeekTitle(targetMonday, targetSunday)}",
-            previousLabel = weekRangeSameMonthFormatter.format(prevMonday),
-            nextLabel = weekRangeSameMonthFormatter.format(nextMonday),
+            periodTitle = formatWeekTitle(targetMonday, targetSunday),
+            previousLabel = formatWeekTitle(prevMonday, prevSunday),
+            nextLabel = formatWeekTitle(nextMonday, nextSunday),
+            canNavigatePrevious = canGoPrev,
             canNavigateNext = offset < 0,
             incomingTotal = monthGrid.incomingTotal,
             outgoingTotal = monthGrid.outgoingTotal,
@@ -143,6 +150,7 @@ object CallingCalendarEngine {
 
     private fun buildMonthSnapshot(
         recordsByDate: Map<LocalDate, List<ArchivedCallRecord>>,
+        earliestRecordDate: LocalDate?,
         today: LocalDate,
         offset: Int,
     ): CallingCalendarSnapshot {
@@ -153,19 +161,15 @@ object CallingCalendarEngine {
 
         val monthGrid = buildMonthGrid(targetYm, today, recordsByDate)
         val allDays = monthGrid.days
-
-        val periodLabel = if (targetYm.year == today.year) {
-            shortMonthFormatter.format(targetYm)
-        } else {
-            monthYearShortFormatter.format(targetYm)
-        }
+        val canGoPrev = earliestRecordDate?.isBefore(targetYm.atDay(1)) ?: false
 
         return CallingCalendarSnapshot(
             mode = CalendarPeriodMode.MONTH,
             periodOffset = offset,
-            periodTitle = "Daily calls • $periodLabel",
+            periodTitle = monthFullFormatter.format(targetYm),
             previousLabel = formatNavMonthLabel(prevYm, targetYm.year),
             nextLabel = formatNavMonthLabel(nextYm, targetYm.year),
+            canNavigatePrevious = canGoPrev,
             canNavigateNext = offset < 0,
             incomingTotal = monthGrid.incomingTotal,
             outgoingTotal = monthGrid.outgoingTotal,
@@ -180,6 +184,7 @@ object CallingCalendarEngine {
 
     private fun buildQuarterSnapshot(
         recordsByDate: Map<LocalDate, List<ArchivedCallRecord>>,
+        earliestRecordDate: LocalDate?,
         today: LocalDate,
         offset: Int,
     ): CallingCalendarSnapshot {
@@ -198,12 +203,14 @@ object CallingCalendarEngine {
         val nextQ = ((nextStart.monthValue - 1) / 3) + 1
 
         val allDays = targetMonths.flatMap { it.days }
+        val canGoPrev = earliestRecordDate?.isBefore(targetStartYm.atDay(1)) ?: false
         return CallingCalendarSnapshot(
             mode = CalendarPeriodMode.QUARTER,
             periodOffset = offset,
-            periodTitle = "Daily calls • Q$quarterNum ''${(targetStartYm.year % 100).toString().padStart(2, '0')}".replace("''", "'"),
+            periodTitle = "Q$quarterNum ${targetStartYm.year}",
             previousLabel = "Q$prevQ '${(prevStart.year % 100).toString().padStart(2, '0')}",
             nextLabel = "Q$nextQ '${(nextStart.year % 100).toString().padStart(2, '0')}",
+            canNavigatePrevious = canGoPrev,
             canNavigateNext = offset < 0,
             incomingTotal = targetMonths.sumOf { it.incomingTotal },
             outgoingTotal = targetMonths.sumOf { it.outgoingTotal },

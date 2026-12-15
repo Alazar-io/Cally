@@ -114,8 +114,6 @@ private data class SearchFilterState(
 private data class AnalyticsComputeParams(
     val maskNumbers: Boolean,
     val selectedPeriod: AnalyticsPeriod,
-    val calendarMode: CalendarPeriodMode,
-    val calendarPeriodOffset: Int,
     val osSimAccounts: Map<String, OsSimAccountInfo>,
 )
 
@@ -125,7 +123,6 @@ private data class BaseComputedState(
     val simInventory: SimInventory,
     val analytics: CallAnalyticsSnapshot?,
     val weeklyReports: List<WeeklyReportSnapshot>,
-    val calendarSnapshot: CallingCalendarSnapshot?,
     val allProfiles: List<ContactProfileSummary>,
 )
 
@@ -193,8 +190,6 @@ class CallArchiveViewModel(
             AnalyticsComputeParams(
                 maskNumbers = control.maskNumbers,
                 selectedPeriod = control.selectedPeriod,
-                calendarMode = control.calendarMode,
-                calendarPeriodOffset = control.calendarPeriodOffset,
                 osSimAccounts = control.osSimAccounts,
             )
         }
@@ -268,24 +263,12 @@ class CallArchiveViewModel(
             emptyList()
         }
 
-        val calendarSnapshot = if (resolvedRecords.isNotEmpty()) {
-            CallingCalendarEngine.build(
-                records = resolvedRecords,
-                mode = params.calendarMode,
-                periodOffset = params.calendarPeriodOffset,
-                nowEpochMs = now,
-            )
-        } else {
-            null
-        }
-
         BaseComputedState(
             observed = observed,
             resolvedRecords = resolvedRecords,
             simInventory = simInventory,
             analytics = analytics,
             weeklyReports = weeklyReports,
-            calendarSnapshot = calendarSnapshot,
             allProfiles = allProfiles,
         )
     }.flowOn(computationDispatcher)
@@ -336,6 +319,17 @@ class CallArchiveViewModel(
             base.allProfiles.firstOrNull { it.contactKey == key }
         }
 
+        val calendarSnapshot = if (base.resolvedRecords.isNotEmpty()) {
+            CallingCalendarEngine.build(
+                records = base.resolvedRecords,
+                mode = control.calendarMode,
+                periodOffset = control.calendarPeriodOffset,
+                nowEpochMs = now,
+            )
+        } else {
+            null
+        }
+
         CallArchiveUiState(
             permissionState = control.permissionState,
             contactsPermissionGranted = control.contactsPermissionGranted,
@@ -355,7 +349,7 @@ class CallArchiveViewModel(
             selectedPeriod = control.selectedPeriod,
             calendarMode = control.calendarMode,
             calendarPeriodOffset = control.calendarPeriodOffset,
-            calendarSnapshot = base.calendarSnapshot,
+            calendarSnapshot = calendarSnapshot,
             historyQuery = filters.historyQuery,
             historyTypeFilter = filters.historyTypeFilter,
             historyDateFilter = filters.historyDateFilter,
@@ -501,11 +495,17 @@ class CallArchiveViewModel(
 
     fun selectCalendarMode(mode: CalendarPeriodMode) {
         controlState.update {
-            if (it.calendarMode == mode) it else it.copy(calendarMode = mode, calendarPeriodOffset = 0)
+            if (it.calendarMode == mode) {
+                if (it.calendarPeriodOffset != 0) it.copy(calendarPeriodOffset = 0) else it
+            } else {
+                it.copy(calendarMode = mode, calendarPeriodOffset = 0)
+            }
         }
     }
 
     fun navigateCalendarPrevious() {
+        val canPrev = uiState.value.calendarSnapshot?.canNavigatePrevious ?: true
+        if (!canPrev) return
         controlState.update { it.copy(calendarPeriodOffset = it.calendarPeriodOffset - 1) }
     }
 

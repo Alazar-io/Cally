@@ -145,11 +145,11 @@ fun InsightsScreen(
                 }
             }
 
-            // 2. GitHub-Style Activity Heatmap + Weekly 24h AM/PM Rhythm (with full filters across all calls)
+            // 2. Daily Archive Heatmap + Weekly 24h AM/PM Rhythm (with standardized filters)
             item(key = "insights_heatmap_header") {
                 CallySectionHeader(
                     title = "Activity Heatmap",
-                    subtitle = "All-time GitHub grid or weekly 24h AM/PM rhythm",
+                    subtitle = "Daily archive grid & weekly 24h AM/PM rhythm",
                 )
             }
 
