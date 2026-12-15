@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.callscope.app.R
 import com.callscope.app.core.permissions.CallLogPermissionState
@@ -93,6 +94,7 @@ fun HistoryScreen(
     onOpenAppSettings: () -> Unit,
     onSyncNow: () -> Unit,
     initialFilterSheetOpen: Boolean = false,
+    topPadding: Dp = CallScopeSpacing.md,
     modifier: Modifier = Modifier,
 ) {
     val zoneId = remember { ZoneId.systemDefault() }
@@ -155,7 +157,7 @@ fun HistoryScreen(
         contentPadding = PaddingValues(
             start = CallScopeSpacing.lg,
             end = CallScopeSpacing.lg,
-            top = CallScopeSpacing.md,
+            top = topPadding,
             bottom = 104.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),

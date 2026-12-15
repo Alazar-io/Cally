@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.contacts.ContactProfileSummary
@@ -58,6 +59,7 @@ fun ContactsScreen(
     onRequestContactsPermission: () -> Unit,
     onRefreshContacts: () -> Unit,
     onOpenAppSettings: () -> Unit = {},
+    topPadding: Dp = CallScopeSpacing.md,
     modifier: Modifier = Modifier,
 ) {
     val selected = uiState.selectedContactProfile
@@ -90,7 +92,7 @@ fun ContactsScreen(
         contentPadding = PaddingValues(
             start = CallScopeSpacing.lg,
             end = CallScopeSpacing.lg,
-            top = CallScopeSpacing.md,
+            top = topPadding,
             bottom = 104.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),

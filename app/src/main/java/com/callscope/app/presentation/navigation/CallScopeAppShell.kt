@@ -55,9 +55,9 @@ import com.callscope.app.domain.contacts.ContactSortOption
 import com.callscope.app.domain.history.HistoryCallTypeFilter
 import com.callscope.app.domain.history.HistoryDateFilter
 import com.callscope.app.domain.model.ArchivedCallRecord
+import com.callscope.app.presentation.calls.CallsScreen
+import com.callscope.app.presentation.calls.CallsSubTab
 import com.callscope.app.presentation.components.CallyWordmarkHeader
-import com.callscope.app.presentation.contacts.ContactsScreen
-import com.callscope.app.presentation.history.HistoryScreen
 import com.callscope.app.presentation.insights.InsightsScreen
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.overview.OverviewScreen
@@ -71,8 +71,7 @@ enum class MainTab(
     val iconRes: Int,
 ) {
     OVERVIEW("Overview", R.drawable.ic_overview),
-    HISTORY("History", R.drawable.ic_history),
-    CONTACTS("Contacts", R.drawable.ic_contacts),
+    CALLS("Calls", R.drawable.ic_history),
     INSIGHTS("Insights", R.drawable.ic_insights),
 }
 
@@ -107,9 +106,11 @@ fun CallScopeAppShell(
     onDismissPendingBackup: () -> Unit,
     modifier: Modifier = Modifier,
     initialTab: MainTab = MainTab.OVERVIEW,
+    initialCallsSubTab: CallsSubTab = CallsSubTab.TIMELINE,
     initialShowSettings: Boolean = false,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
+    var selectedCallsSubTab by rememberSaveable { mutableStateOf(initialCallsSubTab) }
     var showSettings by rememberSaveable { mutableStateOf(initialShowSettings) }
     val semantic = LocalSemanticCallColors.current
     val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
@@ -220,35 +221,37 @@ fun CallScopeAppShell(
                             onRequestPermission = onRequestPermission,
                             onOpenAppSettings = onOpenAppSettings,
                             onSyncNow = onSyncNow,
-                            onOpenHistory = { selectedTab = MainTab.HISTORY },
+                            onOpenHistory = {
+                                selectedCallsSubTab = CallsSubTab.TIMELINE
+                                selectedTab = MainTab.CALLS
+                            },
                             onOpenInsights = { selectedTab = MainTab.INSIGHTS },
-                            onOpenContacts = { selectedTab = MainTab.CONTACTS },
+                            onOpenContacts = {
+                                onSelectContactProfile(null)
+                                selectedCallsSubTab = CallsSubTab.PEOPLE
+                                selectedTab = MainTab.CALLS
+                            },
                             onOpenContact = { key ->
                                 onSelectContactProfile(key)
-                                selectedTab = MainTab.CONTACTS
+                                selectedCallsSubTab = CallsSubTab.PEOPLE
+                                selectedTab = MainTab.CALLS
                             },
                         )
 
-                        MainTab.HISTORY.name -> HistoryScreen(
+                        MainTab.CALLS.name -> CallsScreen(
                             uiState = uiState,
-                            onQueryChange = onHistoryQueryChange,
-                            onSelectDateFilter = onSelectHistoryDateFilter,
-                            onSelectTypeFilter = onSelectHistoryTypeFilter,
-                            onSelectSimFilter = onSelectHistorySimFilter,
-                            onRecordClick = { record ->
-                                onOpenContactForRecord(record)
-                                selectedTab = MainTab.CONTACTS
-                            },
+                            selectedSubTab = selectedCallsSubTab,
+                            onSelectSubTab = { subTab -> selectedCallsSubTab = subTab },
+                            onHistoryQueryChange = onHistoryQueryChange,
+                            onSelectHistoryDateFilter = onSelectHistoryDateFilter,
+                            onSelectHistoryTypeFilter = onSelectHistoryTypeFilter,
+                            onSelectHistorySimFilter = onSelectHistorySimFilter,
+                            onOpenContactForRecord = onOpenContactForRecord,
                             onRequestPermission = onRequestPermission,
-                            onOpenAppSettings = onOpenAppSettings,
                             onSyncNow = onSyncNow,
-                        )
-
-                        MainTab.CONTACTS.name -> ContactsScreen(
-                            uiState = uiState,
-                            onQueryChange = onContactsQueryChange,
-                            onSelectSort = onSelectContactsSortOption,
-                            onSelectProfile = onSelectContactProfile,
+                            onContactsQueryChange = onContactsQueryChange,
+                            onSelectContactsSortOption = onSelectContactsSortOption,
+                            onSelectContactProfile = onSelectContactProfile,
                             onRequestContactsPermission = onRequestContactsPermission,
                             onRefreshContacts = onRefreshContacts,
                             onOpenAppSettings = onOpenAppSettings,
@@ -275,7 +278,7 @@ fun CallScopeAppShell(
             FloatingPillNavigationBar(
                 selectedTab = selectedTab,
                 onSelectTab = { tab ->
-                    if (tab == MainTab.CONTACTS && selectedTab != MainTab.CONTACTS) {
+                    if (tab == MainTab.CALLS) {
                         onSelectContactProfile(null)
                     }
                     selectedTab = tab

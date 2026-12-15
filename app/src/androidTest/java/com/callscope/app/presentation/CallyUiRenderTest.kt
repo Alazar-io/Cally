@@ -54,6 +54,7 @@ import com.callscope.app.presentation.components.ChartDisplayStyle
 import com.callscope.app.presentation.components.PatternTrendChart
 import com.callscope.app.presentation.components.WeekdayHourHeatmap
 import com.callscope.app.presentation.components.WeeklyWellbeingSection
+import com.callscope.app.presentation.calls.CallsSubTab
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.navigation.CallScopeAppShell
 import com.callscope.app.presentation.navigation.MainTab
@@ -116,7 +117,7 @@ class CallyUiRenderTest {
                         historyDateFilter = HistoryDateFilter.LAST_30_DAYS,
                         historyTypeFilter = HistoryCallTypeFilter.ALL,
                     )
-                    RenderShell(activeHistoryState, MainTab.HISTORY)
+                    RenderShell(activeHistoryState, MainTab.CALLS, CallsSubTab.TIMELINE)
                 }
             }
 
@@ -186,7 +187,7 @@ class CallyUiRenderTest {
                 outFile = File(outDir, "cally_contacts.png"),
             ) {
                 CallScopeTheme(themeMode = ThemeMode.DARK) {
-                    RenderShell(sampleState.copy(themeMode = ThemeMode.DARK), MainTab.CONTACTS)
+                    RenderShell(sampleState.copy(themeMode = ThemeMode.DARK), MainTab.CALLS, CallsSubTab.PEOPLE)
                 }
             }
 
@@ -364,6 +365,7 @@ class CallyUiRenderTest {
     private fun RenderShell(
         state: CallArchiveUiState,
         tab: MainTab,
+        callsSubTab: CallsSubTab = CallsSubTab.TIMELINE,
         showSettings: Boolean = false,
     ) {
         CallScopeAppShell(
@@ -391,6 +393,7 @@ class CallyUiRenderTest {
             onConfirmRestore = {},
             onDismissPendingBackup = {},
             initialTab = tab,
+            initialCallsSubTab = callsSubTab,
             initialShowSettings = showSettings,
         )
     }
