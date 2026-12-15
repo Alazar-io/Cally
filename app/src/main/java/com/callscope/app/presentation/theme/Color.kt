@@ -7,7 +7,8 @@ import androidx.compose.ui.graphics.Color
 /**
  * CALLY Design Palette:
  * - Light: Dribbble Smart-Analytics editorial aesthetic adapted to Deep Teal:
- *   Soft neutral canvas (#F1F2F3), crisp #FFFFFF cards, Deep Teal (#075E63) & Forest-Teal (#082D26),
+ *   Ambient soft mint backdrop (#E6F2E7 -> #F3F5F4), crisp #FFFFFF cards, Deep Forest-Teal gradients
+ *   (#0B3B2B -> #215E40), signature Bright Lime-Chartreuse (#C5EE4B) active pills/highlights,
  *   Muted Sage (#8DA299), Crisp Blue (#2E8AE1 / #1566B6), Warm Amber (#E6A611), Warm Copper (#B75F26).
  * - Dark: Retained signature identity:
  *   Midnight Navy canvas (#081B32), Deep Teal Charcoal main cards (#102A2C), secondary (#193A3C),
@@ -15,10 +16,10 @@ import androidx.compose.ui.graphics.Color
  */
 object CallScopePalette {
     val LightScheme = lightColorScheme(
-        primary = Color(0xFF075E63),
+        primary = Color(0xFF0C4838),
         onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFD6EAE6),
-        onPrimaryContainer = Color(0xFF053336),
+        primaryContainer = Color(0xFFD6EAE2),
+        onPrimaryContainer = Color(0xFF072D21),
         secondary = Color(0xFF8DA299),
         onSecondary = Color(0xFFFFFFFF),
         secondaryContainer = Color(0xFFE5ECE9),
@@ -27,15 +28,15 @@ object CallScopePalette {
         onTertiary = Color(0xFFFFFFFF),
         tertiaryContainer = Color(0xFFE0EFFC),
         onTertiaryContainer = Color(0xFF1566B6),
-        background = Color(0xFFF1F2F3),
+        background = Color(0xFFF3F5F4),
         onBackground = Color(0xFF081D0F),
         surface = Color(0xFFFFFFFF),
         onSurface = Color(0xFF081D0F),
-        surfaceVariant = Color(0xFFE7EAE8),
+        surfaceVariant = Color(0xFFE8ECEA),
         onSurfaceVariant = Color(0xFF5D6E66),
         surfaceContainerLowest = Color(0xFFFFFFFF),
-        surfaceContainerLow = Color(0xFFF7F8F8),
-        surfaceContainer = Color(0xFFEDEFF0),
+        surfaceContainerLow = Color(0xFFF8F9F8),
+        surfaceContainer = Color(0xFFEEF1EF),
         surfaceContainerHigh = Color(0xFFE4E8E6),
         surfaceContainerHighest = Color(0xFFDCE1DF),
         outline = Color(0xFFC1CBC6),
@@ -88,18 +89,34 @@ data class SemanticCallColors(
     val highlight: Color,
     val heroContainer: Color,
     val heroOnContainer: Color,
+    val heroGradientStart: Color,
+    val heroGradientEnd: Color,
+    val accentLime: Color,
+    val onAccentLime: Color,
+    val mintBackdropTop: Color,
+    val navCapsuleContainer: Color,
+    val navCapsuleActivePill: Color,
+    val navCapsuleOnActivePill: Color,
     val subtleText: Color,
 )
 
 val LightSemanticCallColors = SemanticCallColors(
-    incoming = Color(0xFF075E63),
+    incoming = Color(0xFF0F7B5F),
     outgoing = Color(0xFF2E8AE1),
     missed = Color(0xFFB75F26),
     rejected = Color(0xFFE6A611),
     blocked = Color(0xFF8DA299),
-    highlight = Color(0xFFD6EAE6),
-    heroContainer = Color(0xFF082D26),
-    heroOnContainer = Color(0xFFF7F9F8),
+    highlight = Color(0xFFD6EAE2),
+    heroContainer = Color(0xFF0B3B2B),
+    heroOnContainer = Color(0xFFFFFFFF),
+    heroGradientStart = Color(0xFF0B3B2B),
+    heroGradientEnd = Color(0xFF256343),
+    accentLime = Color(0xFFC5EE4B),
+    onAccentLime = Color(0xFF082216),
+    mintBackdropTop = Color(0xFFE4F2E6),
+    navCapsuleContainer = Color(0xFF0B3828),
+    navCapsuleActivePill = Color(0xFFC5EE4B),
+    navCapsuleOnActivePill = Color(0xFF082216),
     subtleText = Color(0xFF6B7D75),
 )
 
@@ -112,5 +129,13 @@ val DarkSemanticCallColors = SemanticCallColors(
     highlight = Color(0xFFA9C9FF),
     heroContainer = Color(0xFF102A2C),
     heroOnContainer = Color(0xFFF4F7FC),
+    heroGradientStart = Color(0xFF0E262A),
+    heroGradientEnd = Color(0xFF193A3C),
+    accentLime = Color(0xFF66C6B5),
+    onAccentLime = Color(0xFF04221E),
+    mintBackdropTop = Color(0xFF081B32),
+    navCapsuleContainer = Color(0xFF102A2C),
+    navCapsuleActivePill = Color(0xFF78A9FF),
+    navCapsuleOnActivePill = Color(0xFF061B38),
     subtleText = Color(0xFF8FB6B0),
 )

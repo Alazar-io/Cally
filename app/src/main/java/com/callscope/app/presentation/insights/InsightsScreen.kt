@@ -24,6 +24,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,7 @@ import com.callscope.app.presentation.components.PatternTrendChart
 import com.callscope.app.presentation.components.WeekdayHourHeatmap
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.theme.CallScopeSpacing
+import com.callscope.app.presentation.theme.LocalSemanticCallColors
 
 private enum class PatternDimension(val label: String) {
     HOURLY("Hourly"),
@@ -77,7 +80,12 @@ fun InsightsScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = CallScopeSpacing.lg, vertical = CallScopeSpacing.md),
+        contentPadding = PaddingValues(
+            start = CallScopeSpacing.lg,
+            end = CallScopeSpacing.lg,
+            top = CallScopeSpacing.md,
+            bottom = 104.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
     ) {
         if (analytics == null || uiState.totalArchivedCount == 0) {
@@ -170,27 +178,44 @@ fun InsightsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (selectedDimension != PatternDimension.OUTCOMES) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (selectedDimension != PatternDimension.OUTCOMES) {
+                        val semantic = LocalSemanticCallColors.current
+                        val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                            color = if (isLight) semantic.heroContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Row(modifier = Modifier.padding(3.dp)) {
                                 PatternMetric.entries.forEach { metric ->
-                                    FilterChip(
-                                        selected = selectedMetric == metric,
+                                    val sel = selectedMetric == metric
+                                    Surface(
                                         onClick = { selectedMetric = metric },
-                                        label = { Text(metric.label) },
-                                        border = null,
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-                                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        ),
-                                    )
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(17.dp),
+                                        color = if (sel) {
+                                            if (isLight) semantic.accentLime else MaterialTheme.colorScheme.primary
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    ) {
+                                        Text(
+                                            text = metric.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (sel) {
+                                                if (isLight) semantic.onAccentLime else MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                Color.White.copy(alpha = 0.80f)
+                                            },
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        )
+                                    }
                                 }
                             }
-                            ChartStyleTogglePill(
-                                style = trendStyle,
-                                onSelectStyle = { trendStyle = it },
-                            )
+                        }
+                        ChartStyleTogglePill(
+                            style = trendStyle,
+                            onSelectStyle = { trendStyle = it },
+                        )
                         } else {
                             Text(
                                 text = "Direction & Outcome Split",

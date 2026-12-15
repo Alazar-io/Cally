@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,12 +16,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -42,17 +46,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.analytics.TopContactMetric
@@ -63,6 +70,7 @@ import com.callscope.app.presentation.theme.LocalSemanticCallColors
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val WeeklyDayInspectionFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 private val WeeklyDayFullFormatter = DateTimeFormatter.ofPattern("EEEE, d MMM", Locale.US)
@@ -106,12 +114,21 @@ fun WeeklyWellbeingSection(
     }
 
     val semantic = LocalSemanticCallColors.current
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val primaryColor = MaterialTheme.colorScheme.primary
-    val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-    val avgLineColor = semantic.missed.copy(alpha = 0.72f)
-    val selectedTrackColor = primaryColor.copy(alpha = 0.12f)
+    val gridColor = Color.White.copy(alpha = 0.14f)
+    val avgLineColor = semantic.accentLime.copy(alpha = 0.72f)
+    val selectedTrackColor = Color.White.copy(alpha = 0.12f)
+    val inactiveBarColor = Color.White.copy(alpha = 0.28f)
+    val activeBarColor = semantic.accentLime
 
     val maxDayDuration = week.dailyBuckets.maxOfOrNull { it.totalDurationSeconds } ?: 0L
+    val peakDayIdx = remember(week) {
+        week.dailyBuckets.indices.maxByOrNull { week.dailyBuckets[it].totalDurationSeconds }
+            ?.takeIf { week.dailyBuckets[it].totalDurationSeconds > 0L }
+    }
+    val highlightedBarIdx = selectedDayIdx ?: peakDayIdx
+
     val axisScale = remember(maxDayDuration, week.dailyAverageDurationSeconds) {
         val peak = maxOf(maxDayDuration, week.dailyAverageDurationSeconds)
         DurationFormatter.computeDurationAxisScale(peak)
@@ -121,7 +138,7 @@ fun WeeklyWellbeingSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
     ) {
-        // Week range header + Week Details CTA + W48..W51 pills
+        // Week range header + Details CTA + W48..W51 pill switcher
         Column(verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -139,444 +156,525 @@ fun WeeklyWellbeingSection(
                 Surface(
                     onClick = { openDetailFor(selectedDayIdx) },
                     shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    color = if (isLight) semantic.accentLime else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
                 ) {
                     Text(
                         text = "Details →",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.SemiBold,
+                        color = if (isLight) semantic.onAccentLime else MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                     )
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+            // Segmented Dark-Teal Pill Switcher with Lime Selected State (Dribbble 3rd phone header)
+            Surface(
+                shape = RoundedCornerShape(26.dp),
+                color = if (isLight) semantic.heroContainer else MaterialTheme.colorScheme.surfaceVariant,
             ) {
-                reports.forEachIndexed { idx, item ->
-                    val isSelected = idx == safeIndex
-                    Surface(
-                        onClick = { selectedWeekIndex = idx },
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        } else {
-                            Color.Transparent
-                        },
-                    ) {
-                        Text(
-                            text = item.weekPillLabel,
-                            style = MaterialTheme.typography.labelLarge,
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    reports.forEachIndexed { idx, item ->
+                        val isSelected = idx == safeIndex
+                        Surface(
+                            onClick = { selectedWeekIndex = idx },
+                            shape = RoundedCornerShape(22.dp),
                             color = if (isSelected) {
-                                MaterialTheme.colorScheme.onSurface
+                                if (isLight) semantic.accentLime else MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                Color.Transparent
                             },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-                        )
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = item.weekPillLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) {
+                                    if (isLight) semantic.onAccentLime else MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    Color.White.copy(alpha = 0.78f)
+                                },
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Main Weekly Chart Card
-        CallScopeCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+        // Main Dribbble Dark Forest-Teal Analytics Chart Card with Lime Peak/Active Bar & Floating Callout
+        val chartBrush = Brush.linearGradient(
+            colors = listOf(semantic.heroGradientStart, semantic.heroGradientEnd),
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = Color.Transparent,
+            shadowElevation = if (isLight) 4.dp else 0.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(chartBrush)
+                    .padding(CallScopeSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = DurationFormatter.formatSpacedHoursMinutes(week.dailyAverageDurationSeconds),
-                        style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = "Daily average • ${DurationFormatter.formatSeconds(week.totalDurationSeconds)} total (${week.totalCalls} calls)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                ChartStyleTogglePill(
-                    style = chartStyle,
-                    onSelectStyle = { chartStyle = it },
-                )
-            }
-
-            // Crisp live callout pill above the chart when a day bar is tapped
-            val inspectedDay = selectedDayIdx?.let { week.dailyBuckets.getOrNull(it) }
-            if (inspectedDay != null) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = "${WeeklyDayInspectionFormatter.format(inspectedDay.date)} • ${DurationFormatter.formatSeconds(inspectedDay.totalDurationSeconds)}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.SemiBold,
+                            text = "Daily average • ${DurationFormatter.formatSeconds(week.totalDurationSeconds)} total",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.76f),
                         )
                         Text(
-                            text = "${inspectedDay.callCount} calls",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                            text = DurationFormatter.formatSpacedHoursMinutes(week.dailyAverageDurationSeconds),
+                            style = MaterialTheme.typography.displaySmall,
+                            color = Color.White,
                         )
                     }
+
+                    // Dark translucent Bars/Line toggle
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.White.copy(alpha = 0.12f),
+                    ) {
+                        Row(modifier = Modifier.padding(3.dp)) {
+                            ChartDisplayStyle.entries.forEach { entry ->
+                                val sel = entry == chartStyle
+                                Surface(
+                                    onClick = { chartStyle = entry },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (sel) activeBarColor else Color.Transparent,
+                                ) {
+                                    Text(
+                                        text = entry.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (sel) semantic.onAccentLime else Color.White.copy(alpha = 0.80f),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-            } else {
-                Spacer(modifier = Modifier.height(4.dp))
-            }
 
-            // Chart body with right-aligned Y-axis unit labels + dashed daily avg line
-            val chartHeight = 148.dp
-            val maxSec = axisScale.maxValueSeconds.coerceAtLeast(1L).toFloat()
-            val avgFraction = (week.dailyAverageDurationSeconds.toFloat() / maxSec).coerceIn(0f, 1f)
+                Spacer(modifier = Modifier.height(6.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(chartHeight)
-                            .pointerInput(week.isoWeekNumber, selectedDayIdx) {
-                                detectTapGestures { offset ->
-                                    val slotWidth = size.width / 7f
-                                    if (slotWidth > 0f) {
-                                        val tappedIdx = (offset.x / slotWidth).toInt().coerceIn(0, 6)
-                                        if (selectedDayIdx == tappedIdx) {
-                                            // Second tap on active bar opens the detailed day & week view
-                                            openDetailFor(tappedIdx)
-                                        } else {
-                                            selectedDayIdx = tappedIdx
+                // Chart body with floating white callout pill + glowing bar-top dots + Y-axis
+                val chartHeight = 156.dp
+                val maxSec = axisScale.maxValueSeconds.coerceAtLeast(1L).toFloat()
+                val avgFraction = (week.dailyAverageDurationSeconds.toFloat() / maxSec).coerceIn(0f, 1f)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(chartHeight + 28.dp),
+                        ) {
+                            val totalW = constraints.maxWidth.toFloat()
+                            val chartTopPadPx = with(androidx.compose.ui.platform.LocalDensity.current) { 28.dp.toPx() }
+                            val chartBodyHPx = with(androidx.compose.ui.platform.LocalDensity.current) { chartHeight.toPx() }
+
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 28.dp)
+                                    .height(chartHeight)
+                                    .pointerInput(week.isoWeekNumber, selectedDayIdx) {
+                                        detectTapGestures { offset ->
+                                            val slotWidth = size.width / 7f
+                                            if (slotWidth > 0f) {
+                                                val tappedIdx = (offset.x / slotWidth).toInt().coerceIn(0, 6)
+                                                if (selectedDayIdx == tappedIdx) {
+                                                    openDetailFor(tappedIdx)
+                                                } else {
+                                                    selectedDayIdx = tappedIdx
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .semantics {
+                                        contentDescription = "Interactive weekly talk time chart for ${week.weekPillLabel}. Tap any bar to inspect exact hours and open details."
+                                    },
+                            ) {
+                                val slotWidth = size.width / 7f
+
+                                // Subtle vertical column backdrop on selected day
+                                selectedDayIdx?.let { activeIdx ->
+                                    val trackPad = slotWidth * 0.14f
+                                    drawRoundRect(
+                                        color = selectedTrackColor,
+                                        topLeft = Offset(activeIdx * slotWidth + trackPad, 0f),
+                                        size = Size((slotWidth - trackPad * 2f).coerceAtLeast(4f), size.height),
+                                        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                                    )
+                                }
+
+                                listOf(0f, 0.333f, 0.666f, 1f).forEach { frac ->
+                                    val y = size.height * frac
+                                    drawLine(
+                                        color = gridColor,
+                                        start = Offset(0f, y),
+                                        end = Offset(size.width, y),
+                                        strokeWidth = 0.8.dp.toPx(),
+                                    )
+                                }
+
+                                if (chartStyle == ChartDisplayStyle.BARS) {
+                                    val barWidth = (slotWidth * 0.48f).coerceIn(12.dp.toPx(), 26.dp.toPx())
+                                    week.dailyBuckets.forEachIndexed { idx, bucket ->
+                                        val valueFrac = (bucket.totalDurationSeconds.toFloat() / maxSec).coerceIn(0f, 1f)
+                                        val isHighlighted = highlightedBarIdx == idx
+                                        if (valueFrac > 0f) {
+                                            val barHeight = (valueFrac * size.height).coerceAtLeast(barWidth * 0.6f)
+                                            val left = idx * slotWidth + (slotWidth - barWidth) / 2f
+                                            val barTop = size.height - barHeight
+                                            drawRoundRect(
+                                                color = if (isHighlighted) activeBarColor else inactiveBarColor,
+                                                topLeft = Offset(left, barTop),
+                                                size = Size(barWidth, barHeight),
+                                                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                                            )
+                                            // Crisp Lime dot perched above each bar top (Dribbble 3rd phone cue)
+                                            val dotY = (barTop - 7.dp.toPx()).coerceAtLeast(3.dp.toPx())
+                                            drawCircle(
+                                                color = activeBarColor,
+                                                radius = if (isHighlighted) 3.4.dp.toPx() else 2.5.dp.toPx(),
+                                                center = Offset(idx * slotWidth + slotWidth / 2f, dotY),
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    val pts = week.dailyBuckets.mapIndexed { idx, bucket ->
+                                        val x = idx * slotWidth + slotWidth / 2f
+                                        val frac = (bucket.totalDurationSeconds.toFloat() / maxSec).coerceIn(0f, 1f)
+                                        val y = size.height - frac * size.height
+                                        Offset(x, y)
+                                    }
+                                    if (pts.isNotEmpty()) {
+                                        val linePath = Path().apply {
+                                            moveTo(pts.first().x, pts.first().y)
+                                            for (i in 1 until pts.size) {
+                                                val prev = pts[i - 1]
+                                                val curr = pts[i]
+                                                val midX = (prev.x + curr.x) / 2f
+                                                cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                                            }
+                                        }
+                                        val fillPath = Path().apply {
+                                            addPath(linePath)
+                                            lineTo(pts.last().x, size.height)
+                                            lineTo(pts.first().x, size.height)
+                                            close()
+                                        }
+                                        drawPath(path = fillPath, color = activeBarColor.copy(alpha = 0.16f))
+                                        drawPath(
+                                            path = linePath,
+                                            color = activeBarColor,
+                                            style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+                                        )
+                                        pts.forEachIndexed { idx, pt ->
+                                            val isSel = highlightedBarIdx == idx
+                                            if (isSel) {
+                                                drawCircle(
+                                                    color = activeBarColor.copy(alpha = 0.28f),
+                                                    radius = 9.dp.toPx(),
+                                                    center = pt,
+                                                )
+                                            }
+                                            drawCircle(
+                                                color = activeBarColor,
+                                                radius = if (isSel) 5.5.dp.toPx() else 3.8.dp.toPx(),
+                                                center = pt,
+                                            )
                                         }
                                     }
                                 }
+
+                                if (week.dailyAverageDurationSeconds > 0L) {
+                                    val avgY = size.height * (1f - avgFraction)
+                                    drawLine(
+                                        color = avgLineColor,
+                                        start = Offset(0f, avgY),
+                                        end = Offset(size.width, avgY),
+                                        strokeWidth = 1.2.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                                    )
+                                }
                             }
-                            .semantics {
-                                contentDescription = "Interactive weekly talk time chart for ${week.weekPillLabel}. Tap any bar to inspect exact hours and open details."
-                            },
-                    ) {
-                        val slotWidth = size.width / 7f
 
-                        // Highlight selected day column track
-                        selectedDayIdx?.let { activeIdx ->
-                            val trackPad = slotWidth * 0.14f
-                            drawRoundRect(
-                                color = selectedTrackColor,
-                                topLeft = Offset(activeIdx * slotWidth + trackPad, 0f),
-                                size = Size((slotWidth - trackPad * 2f).coerceAtLeast(4f), size.height),
-                                cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-                            )
+                            // Crisp white floating callout pill above the highlighted/peak bar (Dribbble 3rd phone!)
+                            val bubbleIdx = highlightedBarIdx
+                            val bubbleBucket = bubbleIdx?.let { week.dailyBuckets.getOrNull(it) }
+                            if (bubbleIdx != null && bubbleBucket != null && bubbleBucket.totalDurationSeconds > 0L && totalW > 0f) {
+                                val slotW = totalW / 7f
+                                val centerX = (bubbleIdx * slotW + slotW / 2f).roundToInt()
+                                val pillHalfEst = with(androidx.compose.ui.platform.LocalDensity.current) { 38.dp.toPx().roundToInt() }
+                                val pillLiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 30.dp.toPx() }
+                                val clampedX = (centerX - pillHalfEst).coerceIn(0, (totalW.roundToInt() - pillHalfEst * 2).coerceAtLeast(0))
+                                val valueFrac = (bubbleBucket.totalDurationSeconds.toFloat() / maxSec).coerceIn(0f, 1f)
+                                val barTopY = chartTopPadPx + chartBodyHPx * (1f - valueFrac)
+                                val bubbleOffsetY = (barTopY - pillLiftPx).roundToInt().coerceIn(0, (chartBodyHPx * 0.72f).roundToInt())
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color.White,
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier.offset { IntOffset(clampedX, bubbleOffsetY) },
+                                ) {
+                                    Text(
+                                        text = DurationFormatter.formatSeconds(bubbleBucket.totalDurationSeconds),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF081D0F),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
                         }
 
-                        // 3 horizontal reference gridlines (top, 2/3, 1/3, baseline)
-                        listOf(0f, 0.333f, 0.666f, 1f).forEach { frac ->
-                            val y = size.height * frac
-                            drawLine(
-                                color = gridColor,
-                                start = Offset(0f, y),
-                                end = Offset(size.width, y),
-                                strokeWidth = 1.dp.toPx(),
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(6.dp))
 
-                        if (chartStyle == ChartDisplayStyle.BARS) {
-                            val barWidth = (slotWidth * 0.44f).coerceIn(10.dp.toPx(), 24.dp.toPx())
+                        // Interactive M T W T F S S day selector row
+                        Row(modifier = Modifier.fillMaxWidth()) {
                             week.dailyBuckets.forEachIndexed { idx, bucket ->
-                                val valueFrac = (bucket.totalDurationSeconds.toFloat() / maxSec).coerceIn(0f, 1f)
-                                if (valueFrac > 0f) {
-                                    val barHeight = (valueFrac * size.height).coerceAtLeast(barWidth * 0.6f)
-                                    val left = idx * slotWidth + (slotWidth - barWidth) / 2f
-                                    val isSel = selectedDayIdx == idx
-                                    val color = if (selectedDayIdx == null || isSel) {
-                                        primaryColor
-                                    } else {
-                                        primaryColor.copy(alpha = 0.42f)
-                                    }
-                                    drawRoundRect(
-                                        color = color,
-                                        topLeft = Offset(left, size.height - barHeight),
-                                        size = Size(barWidth, barHeight),
-                                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-                                    )
-                                }
-                            }
-                        } else {
-                            // Line + subtle area + points
-                            val pts = week.dailyBuckets.mapIndexed { idx, bucket ->
-                                val x = idx * slotWidth + slotWidth / 2f
-                                val frac = (bucket.totalDurationSeconds.toFloat() / maxSec).coerceIn(0f, 1f)
-                                val y = size.height - frac * size.height
-                                Offset(x, y)
-                            }
-                            if (pts.isNotEmpty()) {
-                                val linePath = Path().apply {
-                                    moveTo(pts.first().x, pts.first().y)
-                                    for (i in 1 until pts.size) {
-                                        val prev = pts[i - 1]
-                                        val curr = pts[i]
-                                        val midX = (prev.x + curr.x) / 2f
-                                        cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
-                                    }
-                                }
-                                val fillPath = Path().apply {
-                                    addPath(linePath)
-                                    lineTo(pts.last().x, size.height)
-                                    lineTo(pts.first().x, size.height)
-                                    close()
-                                }
-                                drawPath(path = fillPath, color = primaryColor.copy(alpha = 0.14f))
-                                drawPath(
-                                    path = linePath,
-                                    color = primaryColor,
-                                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-                                )
-                                pts.forEachIndexed { idx, pt ->
-                                    val isSel = selectedDayIdx == idx
-                                    if (isSel) {
-                                        drawCircle(
-                                            color = primaryColor.copy(alpha = 0.25f),
-                                            radius = 9.dp.toPx(),
-                                            center = pt,
-                                        )
-                                    }
-                                    drawCircle(
-                                        color = primaryColor,
-                                        radius = if (isSel) 5.5.dp.toPx() else 3.8.dp.toPx(),
-                                        center = pt,
+                                val isDaySelected = selectedDayIdx == idx
+                                Surface(
+                                    onClick = {
+                                        selectedDayIdx = if (selectedDayIdx == idx) null else idx
+                                    },
+                                    shape = MaterialTheme.shapes.extraSmall,
+                                    color = if (isDaySelected) selectedTrackColor else Color.Transparent,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text(
+                                        text = bucket.letterLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isDaySelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isDaySelected) activeBarColor else Color.White.copy(alpha = 0.72f),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 4.dp),
                                     )
                                 }
                             }
                         }
-
-                        // Dashed daily average reference line
-                        if (week.dailyAverageDurationSeconds > 0L) {
-                            val avgY = size.height * (1f - avgFraction)
-                            drawLine(
-                                color = avgLineColor,
-                                start = Offset(0f, avgY),
-                                end = Offset(size.width, avgY),
-                                strokeWidth = 1.4.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f)),
-                            )
-                        }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
 
-                    // Interactive M T W T F S S day selector row
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        week.dailyBuckets.forEachIndexed { idx, bucket ->
-                            val isDaySelected = selectedDayIdx == idx
-                            Surface(
-                                onClick = {
-                                    selectedDayIdx = if (selectedDayIdx == idx) null else idx
-                                },
-                                shape = MaterialTheme.shapes.extraSmall,
-                                color = if (isDaySelected) selectedTrackColor else Color.Transparent,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    text = bucket.letterLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = if (isDaySelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isDaySelected) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 4.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Right-aligned explicit Y-axis unit labels (e.g. 15 h, 10 h, 5 h or 60 m, 40 m, 20 m)
-                Column(
-                    modifier = Modifier
-                        .height(chartHeight)
-                        .width(42.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    Text(
-                        text = axisScale.upperLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = axisScale.midLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = axisScale.lowerLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "0",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    )
-                }
-            }
-
-            // Detailed selected-day panel OR weekly highlight + top person footer
-            if (inspectedDay != null) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                    border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(CallScopeSpacing.md),
-                        verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                            .padding(top = 28.dp)
+                            .height(chartHeight)
+                            .width(42.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End,
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = WeeklyDayFullFormatter.format(inspectedDay.date),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = "Incoming ${DurationFormatter.formatSeconds(inspectedDay.incomingDurationSeconds)} (${inspectedDay.incomingCount}) • Outgoing ${DurationFormatter.formatSeconds(inspectedDay.outgoingDurationSeconds)} (${inspectedDay.outgoingCount}) • Missed ${inspectedDay.missedCount}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            TextButton(
-                                onClick = { selectedDayIdx = null },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text("Clear", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
+                        Text(
+                            text = axisScale.upperLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                        )
+                        Text(
+                            text = axisScale.midLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                        )
+                        Text(
+                            text = axisScale.lowerLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.72f),
+                        )
+                        Text(
+                            text = "0",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                    }
+                }
 
-                        val dayTop = inspectedDay.topContacts.firstOrNull()
-                        if (dayTop != null) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                // Detailed selected-day panel OR weekly highlight + top person footer
+                val inspectedDay = selectedDayIdx?.let { week.dailyBuckets.getOrNull(it) }
+                if (inspectedDay != null) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = Color.White.copy(alpha = 0.12f),
+                        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(CallScopeSpacing.md),
+                            verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                InitialsAvatar(
-                                    displayName = dayTop.displayName,
-                                    isResolvedContact = dayTop.hasContactName,
-                                    size = 32.dp,
-                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Most talked on ${inspectedDay.shortDayName}: ${dayTop.displayName}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        text = "${WeeklyDayFullFormatter.format(inspectedDay.date)} • ${DurationFormatter.formatSeconds(inspectedDay.totalDurationSeconds)}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White,
                                     )
                                     Text(
-                                        text = "${DurationFormatter.formatSeconds(dayTop.totalDurationSeconds)} • ${dayTop.callCount} call(s)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = primaryColor,
+                                        text = "Incoming ${DurationFormatter.formatSeconds(inspectedDay.incomingDurationSeconds)} (${inspectedDay.incomingCount}) • Outgoing ${DurationFormatter.formatSeconds(inspectedDay.outgoingDurationSeconds)} (${inspectedDay.outgoingCount}) • Missed ${inspectedDay.missedCount}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.78f),
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { selectedDayIdx = null },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = "Clear",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = activeBarColor,
                                     )
                                 }
                             }
-                        }
 
-                        Surface(
-                            onClick = { openDetailFor(selectedDayIdx) },
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                            modifier = Modifier.fillMaxWidth(),
+                            val dayTop = inspectedDay.topContacts.firstOrNull()
+                            if (dayTop != null) {
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.16f))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(activeBarColor),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = dayTop.displayName.take(1).uppercase(),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = semantic.onAccentLime,
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Most talked on ${inspectedDay.shortDayName}: ${dayTop.displayName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${DurationFormatter.formatSeconds(dayTop.totalDurationSeconds)} • ${dayTop.callCount} call(s)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = activeBarColor,
+                                        )
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                onClick = { openDetailFor(selectedDayIdx) },
+                                shape = MaterialTheme.shapes.small,
+                                color = activeBarColor,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "View All People & Calls for ${inspectedDay.shortDayName} / ${week.weekPillLabel} →",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = semantic.onAccentLime,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                    val weekTop = week.topContacts.firstOrNull()
+                    if (weekTop != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { openDetailFor(null) }
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(activeBarColor),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = weekTop.displayName.take(1).uppercase(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = semantic.onAccentLime,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Top in ${week.weekPillLabel}: ${weekTop.displayName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${DurationFormatter.formatSeconds(weekTop.totalDurationSeconds)} • ${weekTop.callCount} call(s)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = activeBarColor,
+                                )
+                            }
                             Text(
-                                text = "View All People & Calls for ${inspectedDay.shortDayName} / ${week.weekPillLabel} →",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = primaryColor,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(vertical = 8.dp),
+                                text = "Details →",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = activeBarColor,
+                                fontWeight = FontWeight.Bold,
                             )
                         }
                     }
-                }
-            } else {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                val weekTop = week.topContacts.firstOrNull()
-                if (weekTop != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { openDetailFor(null) }
-                            .padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        InitialsAvatar(
-                            displayName = weekTop.displayName,
-                            isResolvedContact = weekTop.hasContactName,
-                            size = 30.dp,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Top in ${week.weekPillLabel}: ${weekTop.displayName}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${DurationFormatter.formatSeconds(weekTop.totalDurationSeconds)} • ${weekTop.callCount} call(s)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = primaryColor,
-                            )
-                        }
-                        Text(
-                            text = "Details →",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = primaryColor,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
 
-                Text(
-                    text = if (week.previousWeeksAverageDurationSeconds > 0L) {
-                        "${DurationFormatter.formatSpacedHoursMinutes(week.previousWeeksAverageDurationSeconds)} weekly avg in previous 3 weeks • Tap any bar for exact hours"
-                    } else {
-                        "Dashed line marks daily average • Tap any bar for exact hours & details"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                    Text(
+                        text = if (week.previousWeeksAverageDurationSeconds > 0L) {
+                            "${DurationFormatter.formatSpacedHoursMinutes(week.previousWeeksAverageDurationSeconds)} weekly avg in previous 3 weeks • Tap any bar for exact hours"
+                        } else {
+                            "Dashed line marks daily average • Tap any bar for exact hours & details"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f),
+                    )
+                }
             }
         }
 

@@ -152,7 +152,12 @@ fun HistoryScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = CallScopeSpacing.lg, vertical = CallScopeSpacing.md),
+        contentPadding = PaddingValues(
+            start = CallScopeSpacing.lg,
+            end = CallScopeSpacing.lg,
+            top = CallScopeSpacing.md,
+            bottom = 104.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
     ) {
         if (uiState.permissionState != CallLogPermissionState.GRANTED) {

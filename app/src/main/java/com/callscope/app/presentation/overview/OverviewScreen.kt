@@ -1,21 +1,30 @@
 package com.callscope.app.presentation.overview
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -23,9 +32,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.callscope.app.R
 import com.callscope.app.core.permissions.CallLogPermissionState
 import com.callscope.app.core.util.DurationFormatter
 import com.callscope.app.domain.analytics.AnalyticsPeriod
@@ -37,7 +54,6 @@ import com.callscope.app.presentation.components.ErrorStateCard
 import com.callscope.app.presentation.components.InitialsAvatar
 import com.callscope.app.presentation.components.LoadingStateCard
 import com.callscope.app.presentation.components.PermissionBannerCard
-import com.callscope.app.presentation.components.StatMetricTile
 import com.callscope.app.presentation.components.WeeklyWellbeingSection
 import com.callscope.app.presentation.m1.CallArchiveUiState
 import com.callscope.app.presentation.theme.CallScopeSpacing
@@ -56,12 +72,18 @@ fun OverviewScreen(
     modifier: Modifier = Modifier,
 ) {
     val semanticColors = LocalSemanticCallColors.current
+    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     val analytics = uiState.analytics
     val recentPreview = uiState.archivedRecords.take(5)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = CallScopeSpacing.lg, vertical = CallScopeSpacing.md),
+        contentPadding = PaddingValues(
+            start = CallScopeSpacing.lg,
+            end = CallScopeSpacing.lg,
+            top = CallScopeSpacing.sm,
+            bottom = 104.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
     ) {
         if (uiState.permissionState != CallLogPermissionState.GRANTED) {
@@ -126,16 +148,29 @@ fun OverviewScreen(
                     horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
                 ) {
                     AnalyticsPeriod.entries.forEach { period ->
+                        val selected = uiState.selectedPeriod == period
                         FilterChip(
-                            selected = uiState.selectedPeriod == period,
+                            selected = selected,
                             onClick = { onSelectPeriod(period) },
                             label = { Text(period.label) },
-                            border = null,
+                            border = if (!selected && isLight) {
+                                BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                            } else {
+                                null
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedContainerColor = if (isLight) {
+                                    semanticColors.heroContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                                selectedLabelColor = if (isLight) {
+                                    semanticColors.accentLime
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
                             ),
                         )
                     }
@@ -169,166 +204,224 @@ fun OverviewScreen(
                 val breakdown = analytics.breakdown
                 val comparison = analytics.comparison
 
-                // Hero anchor card: layered architectural Teal surface + Outfit tabular readout
+                // Dribbble-inspired Deep Forest-Teal Hero Card with Lime delta badge + 4 Frosted Inner Tiles
                 item(key = "overview_hero") {
+                    val heroBrush = Brush.linearGradient(
+                        colors = listOf(
+                            semanticColors.heroGradientStart,
+                            semanticColors.heroGradientEnd,
+                        ),
+                    )
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.extraLarge,
-                        color = semanticColors.heroContainer,
+                        shape = RoundedCornerShape(28.dp),
+                        color = Color.Transparent,
+                        shadowElevation = if (isLight) 6.dp else 0.dp,
                     ) {
-                        Box(modifier = Modifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(heroBrush),
+                        ) {
                             Canvas(modifier = Modifier.matchParentSize()) {
                                 val w = size.width
                                 val h = size.height
-                                val sweep = androidx.compose.ui.graphics.Path().apply {
-                                    moveTo(w * 0.48f, 0f)
+                                val sweep = Path().apply {
+                                    moveTo(w * 0.44f, 0f)
                                     lineTo(w, 0f)
-                                    lineTo(w, h * 0.88f)
-                                    cubicTo(w * 0.72f, h * 0.62f, w * 0.56f, h * 0.28f, w * 0.48f, 0f)
+                                    lineTo(w, h * 0.85f)
+                                    cubicTo(w * 0.68f, h * 0.56f, w * 0.54f, h * 0.25f, w * 0.44f, 0f)
                                     close()
                                 }
                                 drawPath(
                                     path = sweep,
-                                    color = semanticColors.heroOnContainer.copy(alpha = 0.055f),
+                                    color = Color.White.copy(alpha = 0.06f),
                                 )
                             }
+
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(CallScopeSpacing.xl),
-                                verticalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
+                                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Talk Time • ${analytics.period.label}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = semanticColors.heroOnContainer.copy(alpha = 0.84f),
+                                    )
+                                    comparison?.durationDeltaPercent?.let { delta ->
+                                        val sign = if (delta >= 0) "+" else ""
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = semanticColors.accentLime,
+                                        ) {
+                                            Text(
+                                                text = "$sign$delta%",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = semanticColors.onAccentLime,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = DurationFormatter.formatSeconds(breakdown.totalDurationSeconds),
+                                    style = MaterialTheme.typography.displayLarge,
+                                    color = semanticColors.heroOnContainer,
+                                    textAlign = TextAlign.Center,
+                                )
+
+                                Text(
+                                    text = "Avg ${DurationFormatter.formatSeconds(breakdown.averageCompletedDurationSeconds)}  •  Longest ${DurationFormatter.formatSeconds(breakdown.longestCallSeconds)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = semanticColors.heroOnContainer.copy(alpha = 0.76f),
+                                )
+
+                                // 4 Translucent Frosted Inner Stat Tiles (Calls, Incoming, Outgoing, Missed)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    HeroFrostedTile(
+                                        label = "Calls",
+                                        value = breakdown.totalCalls.toString(),
+                                        dotColor = semanticColors.accentLime,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = onOpenHistory,
+                                    )
+                                    HeroFrostedTile(
+                                        label = "Incoming",
+                                        value = breakdown.incomingTotalCount.toString(),
+                                        dotColor = if (isLight) Color(0xFF7BE0AD) else semanticColors.incoming,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = onOpenHistory,
+                                    )
+                                    HeroFrostedTile(
+                                        label = "Outgoing",
+                                        value = breakdown.outgoingCompletedCount.toString(),
+                                        dotColor = if (isLight) Color(0xFF78BFFF) else semanticColors.outgoing,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = onOpenHistory,
+                                    )
+                                    HeroFrostedTile(
+                                        label = "Missed",
+                                        value = breakdown.missedCount.toString(),
+                                        dotColor = if (isLight) Color(0xFFFFB07A) else semanticColors.missed,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = onOpenHistory,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Dribbble "Quick Transfer"-inspired Frequent Contacts Strip + Insights Shortcut
+                if (analytics.topContactsByCount.isNotEmpty()) {
+                    item(key = "overview_frequent_contacts") {
+                        CallScopeCard {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "TALK TIME • ${analytics.period.label.uppercase()}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = semanticColors.heroOnContainer.copy(alpha = 0.78f),
+                                    text = "Frequent Contacts",
+                                    style = MaterialTheme.typography.titleMedium,
                                 )
-                                comparison?.durationDeltaPercent?.let { delta ->
-                                    val sign = if (delta >= 0) "+" else ""
-                                    Surface(
-                                        shape = MaterialTheme.shapes.extraSmall,
-                                        color = semanticColors.heroOnContainer.copy(alpha = 0.14f),
+                                Text(
+                                    text = "${analytics.period.label} top people",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                // Left quick-action tile to Insights
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .clip(MaterialTheme.shapes.small)
+                                        .clickable(onClick = onOpenInsights)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isLight) semanticColors.accentLime else MaterialTheme.colorScheme.primaryContainer,
+                                            ),
+                                        contentAlignment = Alignment.Center,
                                     ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_insights),
+                                            contentDescription = "Open Insights",
+                                            tint = if (isLight) semanticColors.onAccentLime else MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = "Insights",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+
+                                analytics.topContactsByCount.take(6).forEach { metric ->
+                                    val firstWord = metric.displayName.trim().substringBefore(" ")
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier
+                                            .width(56.dp)
+                                            .clip(MaterialTheme.shapes.small)
+                                            .clickable(enabled = onOpenContact != null) {
+                                                onOpenContact?.invoke(metric.key)
+                                            }
+                                            .padding(vertical = 2.dp),
+                                    ) {
+                                        InitialsAvatar(
+                                            displayName = metric.displayName,
+                                            isResolvedContact = metric.hasContactName,
+                                            size = 46.dp,
+                                        )
                                         Text(
-                                            text = "$sign$delta% vs prev",
+                                            text = firstWord,
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = semanticColors.heroOnContainer,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
                             }
-
-                            Text(
-                                text = DurationFormatter.formatSeconds(breakdown.totalDurationSeconds),
-                                style = MaterialTheme.typography.displayLarge,
-                                color = semanticColors.heroOnContainer,
-                            )
-
-                            HorizontalDivider(
-                                color = semanticColors.heroOnContainer.copy(alpha = 0.16f),
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = "Total Calls",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = semanticColors.heroOnContainer.copy(alpha = 0.72f),
-                                    )
-                                    val callDeltaSuffix = comparison?.callCountDeltaPercent?.let { d ->
-                                        val s = if (d >= 0) "+" else ""
-                                        " ($s$d%)"
-                                    }.orEmpty()
-                                    Text(
-                                        text = "${breakdown.totalCalls}$callDeltaSuffix",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = semanticColors.heroOnContainer,
-                                    )
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = "Avg Call",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = semanticColors.heroOnContainer.copy(alpha = 0.72f),
-                                    )
-                                    Text(
-                                        text = DurationFormatter.formatSeconds(breakdown.averageCompletedDurationSeconds),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = semanticColors.heroOnContainer,
-                                    )
-                                }
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = "Longest",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = semanticColors.heroOnContainer.copy(alpha = 0.72f),
-                                    )
-                                    Text(
-                                        text = DurationFormatter.formatSeconds(breakdown.longestCallSeconds),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = semanticColors.heroOnContainer,
-                                    )
-                                }
-                            }
-                        }
                         }
                     }
                 }
 
-                // Compact 3-way direction strip
-                item(key = "overview_direction_strip") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.sm),
-                    ) {
-                        StatMetricTile(
-                            label = "Incoming",
-                            value = breakdown.incomingTotalCount.toString(),
-                            supportingText = "${breakdown.incomingCompletedCount} answered",
-                            accentColor = semanticColors.incoming,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        StatMetricTile(
-                            label = "Outgoing",
-                            value = breakdown.outgoingCompletedCount.toString(),
-                            supportingText = "${breakdown.outgoingAttemptedCount} unans.",
-                            accentColor = semanticColors.outgoing,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        StatMetricTile(
-                            label = "Missed",
-                            value = breakdown.missedCount.toString(),
-                            supportingText = if (breakdown.rejectedCount + breakdown.blockedCount > 0) {
-                                "${breakdown.rejectedCount + breakdown.blockedCount} rej/blk"
-                            } else {
-                                "Not answered"
-                            },
-                            accentColor = semanticColors.missed,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-
-                // Samsung Digital Wellbeing-inspired Weekly Report + Incoming/Outgoing capsule
+                // Weekly Report with Dribbble Dark-Teal Chart Card & Lime Active Highlights
                 if (uiState.weeklyReports.isNotEmpty()) {
                     item(key = "overview_weekly_header") {
                         CallySectionHeader(
-                            title = "Weekly Report",
+                            title = "Weekly Analytics",
                             actionLabel = "Deep Insights",
                             onAction = onOpenInsights,
                         )
@@ -379,58 +472,10 @@ fun OverviewScreen(
                     }
                 }
 
-                if (analytics.topContactsByCount.isNotEmpty()) {
-                    item(key = "overview_top_contacts") {
-                        CallScopeCard {
-                            Text(
-                                text = "Most Active (${analytics.period.label})",
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            analytics.topContactsByCount.take(5).forEachIndexed { idx, metric ->
-                                if (idx > 0) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(CallScopeSpacing.md),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    InitialsAvatar(
-                                        displayName = metric.displayName,
-                                        isResolvedContact = metric.hasContactName,
-                                        size = 36.dp,
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = metric.displayName,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "${metric.callCount} call(s) • ${metric.completedCount} completed",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Text(
-                                        text = DurationFormatter.formatSeconds(metric.totalDurationSeconds),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 item(key = "recent_header") {
                     CallySectionHeader(
                         title = "Recent Activity",
-                        actionLabel = "View All",
+                        actionLabel = "See All",
                         onAction = onOpenHistory,
                     )
                 }
@@ -446,6 +491,58 @@ fun OverviewScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun HeroFrostedTile(
+    label: String,
+    value: String,
+    dotColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White.copy(alpha = 0.12f),
+        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.16f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = androidx.compose.ui.unit.TextUnit(10.2f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        letterSpacing = androidx.compose.ui.unit.TextUnit(-0.2f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    ),
+                    color = Color.White.copy(alpha = 0.86f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+            )
         }
     }
 }
